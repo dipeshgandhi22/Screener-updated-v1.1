@@ -17,13 +17,18 @@ from datetime import datetime
 import pandas as pd
 import numpy as np
 
-from app_paths import get_data_path, get_bundle_path
+import json
+import threading
+from app_paths import get_data_path, get_bundle_path, get_data_dir
 from breadth_service import _load_universe_constituents
+import db
 
 logger = logging.getLogger("rsi_service")
 
 _RSI_CACHE: Dict[str, Any] = {"data": None, "time": 0}
-RSI_CACHE_TTL = 90  # 90 seconds in-memory cache
+_RSI_LOCK = threading.Lock()
+RSI_CACHE_TTL = 90  # 90 seconds in-memory cache during market hours
+_RSI_SCHEMA_VERSION = 3
 
 
 def _is_syncing() -> bool:
@@ -335,6 +340,8 @@ def calculate_rsi_analytics(universe: str = "ALL_NSE_EQ") -> Dict[str, Any]:
 
     for item in constituents:
         sym = item.get("cleanSymbol") or item.get("symbol", "").replace(".NS", "").replace(".BO", "")
+        if not sym or db.is_etf_or_fund(sym, item.get("name", ""), item.get("isin", "")):
+            continue
         raw = (item.get("sector") or "Unclassified").strip()
         sec = SECTOR_CANONICAL_MAP.get(raw, raw)
         if (sec in ("Unclassified", "General", "Other", "Industrials & Diversified", "")) and _map_canonical_sec:
@@ -349,6 +356,7 @@ def calculate_rsi_analytics(universe: str = "ALL_NSE_EQ") -> Dict[str, Any]:
             "name": item.get("name") or sym,
             "sector": sec,
             "mcap_cr": mcap,
+            "avg_turnover_20d_cr": float(item.get("avg_turnover_20d_cr") or 0.0),
             "cap_category": _classify_cap_category(mcap),
             "cmp": float(item.get("cmp") or 0.0),
             "day_pct": float(item.get("dayPct") or 0.0),
@@ -388,6 +396,18 @@ def calculate_rsi_analytics(universe: str = "ALL_NSE_EQ") -> Dict[str, Any]:
 
     piv_vol_d = df.pivot(index="date", columns="symbol", values="volume").reindex(columns=piv_close_d.columns).fillna(0.0)
     piv_vol_d.index = pd.to_datetime(piv_vol_d.index)
+
+    # Compute 20-day average daily rupee turnover (in ₹ Crores) directly from daily bars for liquidity filtering
+    try:
+        turnover_20d_series = (piv_close_d.iloc[-20:] * piv_vol_d.iloc[-20:]).mean() / 1e7
+        for s_col, tv in turnover_20d_series.items():
+            sm_ref = stock_meta.get(str(s_col))
+            if sm_ref is not None and (not sm_ref.get("avg_turnover_20d_cr")):
+                tv_f = float(tv) if pd.notna(tv) else 0.0
+                if not math.isnan(tv_f) and not math.isinf(tv_f):
+                    sm_ref["avg_turnover_20d_cr"] = round(tv_f, 2)
+    except Exception:
+        pass
 
     nifty_df = pd.DataFrame(nifty_rows, columns=["date", "close"])
     nifty_df["date"] = pd.to_datetime(nifty_df["date"])
@@ -568,15 +588,19 @@ def calculate_rsi_analytics(universe: str = "ALL_NSE_EQ") -> Dict[str, Any]:
                 sectors_list.append(sec_item)
 
                 # Vectorized stock-level drilldown per sector (100x faster for 3,000+ stocks)
-                # Cap drilldown scatter points per sector to top 120 by mcap/RSI so JSON stays crisp while
+                # Cap scatter-plot trails per sector to top 35 by mcap/turnover/RSI so JSON stays fast while
                 # sector indices & top-level `stocks` table include 100% of all listed NSE equities.
                 drill_syms = valid_syms
-                if len(drill_syms) > 120:
+                if len(drill_syms) > 35:
                     drill_syms = sorted(
                         drill_syms,
-                        key=lambda s: (stock_meta.get(s, {}).get("mcap_cr", 0.0), abs(stock_rsi_map.get(s, 50.0) - 50.0)),
+                        key=lambda s: (
+                            stock_meta.get(s, {}).get("mcap_cr", 0.0),
+                            stock_meta.get(s, {}).get("avg_turnover_20d_cr", 0.0),
+                            abs(stock_rsi_map.get(s, 50.0) - 50.0),
+                        ),
                         reverse=True
-                    )[:120]
+                    )[:35]
 
                 drilldown_stocks = []
                 if drill_syms:
@@ -692,7 +716,7 @@ def calculate_rsi_analytics(universe: str = "ALL_NSE_EQ") -> Dict[str, Any]:
             "rsi_spread": round(stock_rsi_map.get(s, 50.0) - benchmark_rsi, 1),
             "stance": "Leader (> 70)" if stock_rsi_map.get(s, 50.0) >= 70 else ("Bullish (60 - 70)" if stock_rsi_map.get(s, 50.0) >= 60 else ("Neutral (40 - 60)" if stock_rsi_map.get(s, 50.0) >= 40 else "Oversold (< 40)")),
             "badge_color": "emerald" if stock_rsi_map.get(s, 50.0) >= 70 else ("blue" if stock_rsi_map.get(s, 50.0) >= 60 else ("slate" if stock_rsi_map.get(s, 50.0) >= 40 else "rose")),
-            "sparkline": [float(p) for p in piv_close_d[s].iloc[-15:].tolist()] if s in piv_close_d.columns else []
+            "sparkline": [round(float(p), 2) for p in piv_close_d[s].iloc[-15:].tolist()] if s in piv_close_d.columns else []
         })
 
     stocks_flat.sort(key=lambda s: s["rsi_14"], reverse=True)
@@ -747,7 +771,16 @@ def calculate_rsi_analytics(universe: str = "ALL_NSE_EQ") -> Dict[str, Any]:
         "sectors": default_active,
         "quadrant_matrix": default_active,
         "stocks": stocks_flat,
-        "top_outperformers": [s for s in stocks_flat if s["rsi_spread"] > 0][:15],
+        "top_outperformers": (
+            [
+                s for s in stocks_flat
+                if s["rsi_spread"] > 0
+                and s.get("rsi_14", 0) < 99.5
+                and (stock_meta.get(s["symbol"], {}).get("avg_turnover_20d_cr", 0.0) >= 1.0 or s.get("mcap_cr", 0.0) >= 250.0)
+            ][:15]
+            or [s for s in stocks_flat if s["rsi_spread"] > 0 and s.get("rsi_14", 0) < 99.5][:15]
+            or [s for s in stocks_flat if s["rsi_spread"] > 0][:15]
+        ),
         "top_laggards": sorted([s for s in stocks_flat if s["rsi_spread"] < 0], key=lambda x: x["rsi_spread"])[:15],
         "trajectory_days": [f"D-{14 - i}" if i < 14 else "Today" for i in range(15)],
         "updated_at": datetime.now().strftime("%I:%M %p, %d %b %Y")
@@ -757,25 +790,73 @@ def calculate_rsi_analytics(universe: str = "ALL_NSE_EQ") -> Dict[str, Any]:
 
 
 def clear_rsi_cache():
-    """Explicitly clears the in-memory RSI calculation cache."""
+    """Explicitly clears the in-memory and on-disk RSI calculation cache."""
     global _RSI_CACHE
     _RSI_CACHE = {"data": None, "time": 0}
+    try:
+        for p in get_data_dir().glob("closing_rsi_*.json"):
+            try:
+                p.unlink(missing_ok=True)
+            except Exception:
+                pass
+    except Exception:
+        pass
 
 
 def get_rsi_summary(force_refresh: bool = False, universe: str = "ALL_NSE_EQ") -> Dict[str, Any]:
-    """Returns cached or freshly computed RSI relative strength payload."""
+    """Returns cached or freshly computed RSI relative strength payload with off-market disk caching."""
     now = time.time()
-    if force_refresh:
-        clear_rsi_cache()
-    elif _RSI_CACHE["data"] and _RSI_CACHE.get("universe") == universe and (now - _RSI_CACHE["time"] < RSI_CACHE_TTL):
+    try:
+        from quote_service import is_indian_market_open
+        is_open = is_indian_market_open()
+    except Exception:
+        is_open = False
+    effective_ttl = RSI_CACHE_TTL if is_open else 43200.0  # 12 hours off-market
+    disk_cache_file = get_data_path(f"closing_rsi_{universe}.json")
+
+    def _is_valid_rsi(payload: Optional[Dict[str, Any]]) -> bool:
+        if not payload or payload.get("empty") or "error" in payload:
+            return False
+        if payload.get("_schema_version") != _RSI_SCHEMA_VERSION:
+            return False
+        return bool(payload.get("summary") and len(payload.get("stocks") or []) > 0)
+
+    if not force_refresh and _RSI_CACHE.get("universe") == universe and (now - _RSI_CACHE.get("time", 0) < effective_ttl) and _is_valid_rsi(_RSI_CACHE.get("data")):
         return _RSI_CACHE["data"]
 
-    data = calculate_rsi_analytics(universe=universe)
-    if "error" not in data and not data.get("empty"):
-        _RSI_CACHE["data"] = data
-        _RSI_CACHE["time"] = now
-        _RSI_CACHE["universe"] = universe
-    return data
+    with _RSI_LOCK:
+        now = time.time()
+        if force_refresh:
+            _RSI_CACHE["data"] = None
+            _RSI_CACHE["time"] = 0
+        elif _RSI_CACHE.get("universe") == universe and (now - _RSI_CACHE.get("time", 0) < effective_ttl) and _is_valid_rsi(_RSI_CACHE.get("data")):
+            return _RSI_CACHE["data"]
+
+        if not force_refresh and not is_open and disk_cache_file.exists():
+            try:
+                if (now - disk_cache_file.stat().st_mtime) < effective_ttl:
+                    with open(disk_cache_file, "r", encoding="utf-8") as f:
+                        disk_data = json.load(f)
+                    if _is_valid_rsi(disk_data):
+                        _RSI_CACHE["data"] = disk_data
+                        _RSI_CACHE["time"] = now
+                        _RSI_CACHE["universe"] = universe
+                        return disk_data
+            except Exception:
+                pass
+
+        data = calculate_rsi_analytics(universe=universe)
+        if "error" not in data and not data.get("empty"):
+            data["_schema_version"] = _RSI_SCHEMA_VERSION
+            _RSI_CACHE["data"] = data
+            _RSI_CACHE["time"] = now
+            _RSI_CACHE["universe"] = universe
+            try:
+                with open(disk_cache_file, "w", encoding="utf-8") as f:
+                    json.dump(data, f)
+            except Exception:
+                pass
+        return data
 
 
 def get_rsi_transition_series(symbol: str = "^NSEI", lookback: int = 45) -> Dict[str, Any]:

@@ -14635,9 +14635,7 @@ window.openAtlasSectorDrawer = function (sectorName) {
   if (!sec) return;
 
   const curFilter = state.atlas?.currentEmaFilter || '40w';
-  const stocks = (sec.stocks && sec.stocks.length)
-    ? sec.stocks
-    : (data.models?.jdk_rrg?.timeframes?.['10W']?.stocks_by_sector?.[sectorName] || (data.stocks || []).filter(s => s.sector === sectorName));
+  const stocks = resolveAtlasSectorStocks(data, sec);
   const accCount = stocks.filter(s => s.in_accumulation_zone).length;
   const smCount = stocks.filter(s => s.has_smart_money || s.float_absorbed).length;
 
@@ -14755,7 +14753,7 @@ window.openAtlasKpiDrawer = function (kpiKey) {
     'volume_surge': 'Volume Multiplier Surge (>= 1.5x)'
   };
   const title = kpiLabels[kpiKey] || 'Breadth Segment Constituents';
-  const stocks = data.kpi_stocks?.[kpiKey] || [];
+  const stocks = resolveAtlasKpiStocks(data, kpiKey);
   const accCount = stocks.filter(s => s.in_accumulation_zone).length;
   const smCount = stocks.filter(s => s.has_smart_money || s.float_absorbed).length;
 
@@ -14790,7 +14788,7 @@ window.openBreadthSectorDrawer = function (sectorName) {
 
   const stocks = (sec.stocks && sec.stocks.length)
     ? sec.stocks
-    : (data.models?.jdk_rrg?.timeframes?.['10W']?.stocks_by_sector?.[sectorName] || (data.stocks || []).filter(s => s.sector === sectorName));
+    : (data.drilldowns?.all_constituents || []).filter(s => (s.sector || 'General') === sectorName);
   const p40 = sec.pct_above_40w !== undefined ? sec.pct_above_40w : (sec.above_40w_ema?.pct || 0);
   const p20 = sec.pct_above_20w !== undefined ? sec.pct_above_20w : (sec.above_20w_ema?.pct || 0);
   const p10 = sec.pct_above_10w !== undefined ? sec.pct_above_10w : (sec.above_10w_ema?.pct || 0);
@@ -19567,6 +19565,21 @@ async function loadMarketBreadthView(forceRefresh = false) {
     const res = await legacyApiFetch(url);
     if (!res.ok) throw new Error('Failed to fetch breadth data');
     const data = await res.json();
+    const isEmptySync = Boolean(data.empty) || ((data.summary?.total_tracked || 0) === 0);
+    if (isEmptySync) {
+      state.breadth.retryCount = (state.breadth.retryCount || 0) + 1;
+      if (state.breadth.retryCount <= 8) {
+        clearTimeout(window._breadthRetryTimer);
+        window._breadthRetryTimer = setTimeout(() => {
+          if (state.activeView === 'breadth' || state.activeView === 'scanners') {
+            loadMarketBreadthView(true);
+          }
+        }, 4000);
+      }
+      return;
+    }
+    state.breadth.retryCount = 0;
+    hydrateBreadthPayload(data);
     state.breadth.raw_data = data;
 
     if (state.breadthCapFilter && (state.breadthCapFilter.min > 0 || state.breadthCapFilter.max > 0)) {
@@ -19596,6 +19609,100 @@ async function loadMarketBreadthView(forceRefresh = false) {
   }
 }
 window.loadMarketBreadthView = loadMarketBreadthView;
+
+function hydrateBreadthPayload(raw) {
+  if (!raw || typeof raw !== 'object') return raw;
+  const dd = raw.drilldowns || (raw.drilldowns = {});
+  const all = Array.isArray(dd.all_constituents) ? dd.all_constituents : [];
+  if (all.length > 0 && !dd.above_200dma) {
+    dd.above_20dma = all.filter(x => x.is_above_20).sort((a, b) => (b.diff_20_pct || 0) - (a.diff_20_pct || 0));
+    dd.below_20dma = all.filter(x => !x.is_above_20).sort((a, b) => (a.diff_20_pct || 0) - (b.diff_20_pct || 0));
+    dd.above_50dma = all.filter(x => x.is_above_50).sort((a, b) => (b.diff_50_pct || 0) - (a.diff_50_pct || 0));
+    dd.below_50dma = all.filter(x => !x.is_above_50).sort((a, b) => (a.diff_50_pct || 0) - (b.diff_50_pct || 0));
+    dd.above_200dma = all.filter(x => x.is_above_200).sort((a, b) => (b.diff_200_pct || 0) - (a.diff_200_pct || 0));
+    dd.below_200dma = all.filter(x => !x.is_above_200).sort((a, b) => (a.diff_200_pct || 0) - (b.diff_200_pct || 0));
+    dd.above_10w_ema = all.filter(x => x.is_above_10w ?? x.is_above_50).sort((a, b) => (b.diff_10w_pct ?? b.diff_50_pct ?? 0) - (a.diff_10w_pct ?? a.diff_50_pct ?? 0));
+    dd.below_10w_ema = all.filter(x => !(x.is_above_10w ?? x.is_above_50)).sort((a, b) => (a.diff_10w_pct ?? a.diff_50_pct ?? 0) - (b.diff_10w_pct ?? b.diff_50_pct ?? 0));
+    dd.above_20w_ema = all.filter(x => x.is_above_20w ?? x.is_above_50).sort((a, b) => (b.diff_20w_pct ?? b.diff_50_pct ?? 0) - (a.diff_20w_pct ?? a.diff_50_pct ?? 0));
+    dd.below_20w_ema = all.filter(x => !(x.is_above_20w ?? x.is_above_50)).sort((a, b) => (a.diff_20w_pct ?? a.diff_50_pct ?? 0) - (b.diff_20w_pct ?? b.diff_50_pct ?? 0));
+    dd.above_40w_ema = all.filter(x => x.is_above_40w ?? x.is_above_200).sort((a, b) => (b.diff_40w_pct ?? b.diff_200_pct ?? 0) - (a.diff_40w_pct ?? a.diff_200_pct ?? 0));
+    dd.below_40w_ema = all.filter(x => !(x.is_above_40w ?? x.is_above_200)).sort((a, b) => (a.diff_40w_pct ?? a.diff_200_pct ?? 0) - (b.diff_40w_pct ?? b.diff_200_pct ?? 0));
+    dd.advances = all.filter(x => (x.day_pct || 0) > 0).sort((a, b) => (b.day_pct || 0) - (a.day_pct || 0));
+    dd.declines = all.filter(x => (x.day_pct || 0) < 0).sort((a, b) => (a.day_pct || 0) - (b.day_pct || 0));
+    dd.unchanged = all.filter(x => (x.day_pct || 0) === 0);
+    dd.highs_52w = all.filter(x => (x.pct_from_high52 ?? -999) >= -2.5).sort((a, b) => (b.pct_from_high52 ?? -999) - (a.pct_from_high52 ?? -999));
+    dd.lows_52w = all.filter(x => x.low52 && Number(x.cmp) <= Number(x.low52) * 1.025).sort((a, b) => (a.pct_from_low52 ?? 999) - (b.pct_from_low52 ?? 999));
+    dd.up_gt_5 = all.filter(x => (x.day_pct || 0) >= 5.0);
+    dd.up_2_to_5 = all.filter(x => (x.day_pct || 0) >= 2.0 && (x.day_pct || 0) < 5.0);
+    dd.up_0_to_2 = all.filter(x => (x.day_pct || 0) > 0 && (x.day_pct || 0) < 2.0);
+    dd.down_0_to_2 = all.filter(x => (x.day_pct || 0) > -2.0 && (x.day_pct || 0) < 0);
+    dd.down_2_to_5 = all.filter(x => (x.day_pct || 0) > -5.0 && (x.day_pct || 0) <= -2.0);
+    dd.down_lt_5 = all.filter(x => (x.day_pct || 0) <= -5.0);
+  }
+  if (raw.scanners?.all_universe && (!raw.scanners.all_universe.items || raw.scanners.all_universe.items.length === 0) && all.length > 0) {
+    raw.scanners.all_universe.items = all;
+  }
+  return raw;
+}
+
+function resolveAtlasSectorStocks(data, sec) {
+  if (!sec) return [];
+  if (Array.isArray(sec.stocks) && sec.stocks.length) return sec.stocks;
+  const allStocks = Array.isArray(data?.all_stocks) ? data.all_stocks : [];
+  if (Array.isArray(sec.symbols) && sec.symbols.length && allStocks.length) {
+    const symSet = new Set(sec.symbols);
+    return allStocks
+      .filter(s => symSet.has(s.symbol))
+      .sort((a, b) => (Number(b.diff_40w_pct) || 0) - (Number(a.diff_40w_pct) || 0));
+  }
+  if (sec.sector && allStocks.length) {
+    return allStocks
+      .filter(s => s.sector === sec.sector)
+      .sort((a, b) => (Number(b.diff_40w_pct) || 0) - (Number(a.diff_40w_pct) || 0));
+  }
+  return [];
+}
+
+function resolveAtlasKpiStocks(data, kpiKey) {
+  if (!data || !kpiKey) return [];
+  const direct = data.kpi_stocks?.[kpiKey];
+  if (Array.isArray(direct) && direct.length) return direct;
+  const all = Array.isArray(data.all_stocks) ? data.all_stocks : [];
+  if (!all.length) return [];
+  switch (kpiKey) {
+    case 'above_200dma':
+    case 'above_200ema':
+      return all.filter(s => s.above_200).sort((a, b) => (Number(b.diff_200_pct) || 0) - (Number(a.diff_200_pct) || 0));
+    case 'above_50dma':
+    case 'above_50ema':
+      return all.filter(s => s.above_50).sort((a, b) => (Number(b.diff_50_pct) || 0) - (Number(a.diff_50_pct) || 0));
+    case 'above_20dma':
+    case 'above_20ema':
+      return all.filter(s => s.above_20).sort((a, b) => (Number(b.diff_20_pct) || 0) - (Number(a.diff_20_pct) || 0));
+    case 'above_10w_ema':
+      return all.filter(s => s.above_10w).sort((a, b) => (Number(b.diff_10w_pct) || 0) - (Number(a.diff_10w_pct) || 0));
+    case 'above_20w_ema':
+      return all.filter(s => s.above_20w).sort((a, b) => (Number(b.diff_20w_pct) || 0) - (Number(a.diff_20w_pct) || 0));
+    case 'above_40w_ema':
+      return all.filter(s => s.above_40w).sort((a, b) => (Number(b.diff_40w_pct) || 0) - (Number(a.diff_40w_pct) || 0));
+    case 'highs_52w':
+      return all.filter(s => s.at_52w_high).sort((a, b) => (Number(b.day_pct) || 0) - (Number(a.day_pct) || 0));
+    case 'lows_52w':
+      return all.filter(s => s.at_52w_low).sort((a, b) => (Number(a.day_pct) || 0) - (Number(b.day_pct) || 0));
+    case 'volume_surge':
+      return all.filter(s => (Number(s.vol_multiplier) || 0) >= 2.0 || (Number(s.day_pct) || 0) >= 4.0)
+        .sort((a, b) => (Number(b.vol_multiplier) || 0) - (Number(a.vol_multiplier) || 0));
+    case 'accumulation_zone':
+      return all.filter(s => s.in_accumulation_zone);
+    case 'smart_money':
+      return all.filter(s => s.has_smart_money);
+    case 'investor_focus':
+    case 'max_matched_stocks':
+      return data.quant_models?.max_matched_stocks || data.quant_models?.investor_focus || [];
+    default:
+      return [];
+  }
+}
 
 window.setBreadthCapPreset = function (presetKey, min, max) {
   const minInput = document.getElementById('breadthMinCapInput');
@@ -21118,13 +21225,14 @@ function buildBreadthDrilldownPills(key, secObj = null) {
   const drilldowns = data.drilldowns || {};
   let pills = [];
 
+  const totalAll = drilldowns.all_constituents?.length || data.summary?.total_tracked || 0;
   if (key === 'above_20dma' || key === 'below_20dma') {
     const ab = drilldowns.above_20dma?.length || 0;
     const bl = drilldowns.below_20dma?.length || 0;
     pills = [
       { key: 'above_20dma', label: `Above 20 EMA (${ab})` },
       { key: 'below_20dma', label: `Below 20 EMA (${bl})` },
-      { key: 'all_constituents', label: `All Universe (501)` }
+      { key: 'all_constituents', label: `All Universe (${totalAll})` }
     ];
   } else if (key === 'above_50dma' || key === 'below_50dma') {
     const ab = drilldowns.above_50dma?.length || 0;
@@ -21132,7 +21240,7 @@ function buildBreadthDrilldownPills(key, secObj = null) {
     pills = [
       { key: 'above_50dma', label: `Above 50 EMA (${ab})` },
       { key: 'below_50dma', label: `Below 50 EMA (${bl})` },
-      { key: 'all_constituents', label: `All Universe (501)` }
+      { key: 'all_constituents', label: `All Universe (${totalAll})` }
     ];
   } else if (key === 'above_200dma' || key === 'below_200dma') {
     const ab = drilldowns.above_200dma?.length || 0;
@@ -21140,7 +21248,7 @@ function buildBreadthDrilldownPills(key, secObj = null) {
     pills = [
       { key: 'above_200dma', label: `Above 200 EMA (${ab})` },
       { key: 'below_200dma', label: `Below 200 EMA (${bl})` },
-      { key: 'all_constituents', label: `All Universe (501)` }
+      { key: 'all_constituents', label: `All Universe (${totalAll})` }
     ];
   } else if (key === 'advances' || key === 'declines') {
     const adv = drilldowns.advances?.length || 0;
@@ -21795,6 +21903,17 @@ async function loadAtlasAnalyticsView(forceRefresh = false) {
     });
     if (!res.ok) throw new Error('Failed to fetch Atlas Analytics data');
     const data = await res.json();
+    if (data.empty || (data.macro_kpis?.total_stocks || 0) === 0) {
+      state.atlas.retryCount = (state.atlas.retryCount || 0) + 1;
+      if (state.atlas.retryCount <= 8) {
+        clearTimeout(window._atlasRetryTimer);
+        window._atlasRetryTimer = setTimeout(() => {
+          if (state.activeView === 'atlas') loadAtlasAnalyticsView(true);
+        }, 4000);
+      }
+      return;
+    }
+    state.atlas.retryCount = 0;
     state.atlas.data = data;
     state.atlas.lastFetched = Date.now();
 
@@ -22358,13 +22477,14 @@ window.filterAtlasSectorDetailStocks = function () {
 
   const allSectors = [...(state.atlas.data.sector_40w_rank || []), ...(state.atlas.data.sector_weekly_ema || [])];
   const sec = allSectors.find(s => s.sector === sectorName);
-  if (!sec || !sec.stocks) return;
+  const secStocks = resolveAtlasSectorStocks(state.atlas.data, sec);
+  if (!sec || !secStocks.length) return;
 
   const searchInput = document.getElementById('atlasDetailSectorSearch');
   const term = (searchInput ? searchInput.value : '').toLowerCase().trim();
   const currentFilter = state.atlas.currentEmaFilter || '40w';
 
-  let filtered = [...sec.stocks];
+  let filtered = [...secStocks];
 
   // 1. Text Search
   if (term) {
@@ -22654,7 +22774,7 @@ window.filterAtlasByKpi = function (kpiKey) {
   };
   const label = kpiLabels[kpiKey] || 'Selected Breadth Segment';
   const data = state.atlas.data || {};
-  const stockList = data.kpi_stocks?.[kpiKey] || [];
+  const stockList = resolveAtlasKpiStocks(data, kpiKey);
 
   if (banner) banner.classList.remove('hidden');
   if (labelEl) labelEl.textContent = label;
@@ -22801,7 +22921,7 @@ function renderAtlasWorkstationTable() {
     };
     title = kpiLabels[kpiKey] || 'Breadth Segment Constituents';
     description = `Tracking verified equities currently meeting the quantitative condition: ${title}.`;
-    items = data.kpi_stocks?.[kpiKey] || [];
+    items = resolveAtlasKpiStocks(data, kpiKey);
   } else if (isInvestorFocus) {
     title = '★ Consensus Radar (Signal Leaders)';
     description = 'Top 50 high-conviction equities ranked in descending order by the maximum number of simultaneous technical, momentum, and smart money scanner matches across Atlas.';
@@ -23797,7 +23917,7 @@ function renderOverviewRsiWidget(rsi) {
 }
 
 async function loadRsiData(force = false) {
-  if (state.rsi.data && !force) {
+  if (state.rsi.data && !state.rsi.data.empty && state.rsi.data.summary && (state.rsi.data.stocks || []).length > 0 && !force) {
     renderRsiDashboard();
     return;
   }
@@ -23814,6 +23934,18 @@ async function loadRsiData(force = false) {
     const res = await legacyApiFetch(url);
     if (!res.ok) throw new Error('Failed to load RSI analytics');
     const data = await res.json();
+    if (data.empty || !data.summary || !(data.stocks || []).length) {
+      state.rsi.data = null;
+      state.rsi.retryCount = (state.rsi.retryCount || 0) + 1;
+      if (state.rsi.retryCount <= 8) {
+        clearTimeout(window._rsiRetryTimer);
+        window._rsiRetryTimer = setTimeout(() => {
+          if (state.activeView === 'rsi') loadRsiData(true);
+        }, 4000);
+      }
+      return;
+    }
+    state.rsi.retryCount = 0;
     state.rsi.data = data;
     renderRsiDashboard();
   } catch (err) {

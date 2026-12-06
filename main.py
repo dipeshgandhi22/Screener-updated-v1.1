@@ -15,6 +15,7 @@ from datetime import datetime
 from typing import Optional, List, Dict, Any
 from fastapi import FastAPI, Query, HTTPException, BackgroundTasks, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
 import yfinance as yf
@@ -257,6 +258,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 
 @app.get("/api/health")
@@ -992,6 +994,22 @@ _OVERVIEW_REFRESH_ERROR: Optional[str] = None
 _OVERVIEW_REFRESH_EXECUTOR = None
 
 
+_OVERVIEW_SCHEMA_VERSION = 3
+
+
+def clear_overview_cache():
+    """Clears in-memory and on-disk overview summary snapshots."""
+    _OVERVIEW_SUMMARY_CACHE["data"] = None
+    _OVERVIEW_SUMMARY_CACHE["time"] = 0
+    _OVERVIEW_SUMMARY_CACHE["version"] = 0
+    try:
+        path = get_data_path("overview_summary_cache.json")
+        if path.exists():
+            path.unlink(missing_ok=True)
+    except Exception:
+        pass
+
+
 def _restore_overview_snapshot() -> Optional[Dict[str, Any]]:
     """Load the last completed snapshot so a server restart does not cause a cold wait."""
     path = get_data_path("overview_summary_cache.json")
@@ -1001,6 +1019,11 @@ def _restore_overview_snapshot() -> Optional[Dict[str, Any]]:
         with path.open("r", encoding="utf-8") as f:
             data = json.load(f)
         if not isinstance(data, dict) or not data:
+            return None
+        if data.get("_schema_version") != _OVERVIEW_SCHEMA_VERSION:
+            return None
+        mb_total = (data.get("marketBreadth") or {}).get("total", 0)
+        if not mb_total or mb_total < 100:
             return None
         generated_at = data.get("_snapshot_generated_at")
         if not generated_at:
@@ -1017,7 +1040,10 @@ def _restore_overview_snapshot() -> Optional[Dict[str, Any]]:
 
 
 def _persist_overview_snapshot(data: Dict[str, Any]):
-    """Persist a completed overview atomically; the stored timestamp remains observation time."""
+    """Persist a completed overview atomically; never persist an empty startup snapshot."""
+    mb_total = (data.get("marketBreadth") or {}).get("total", 0)
+    if not mb_total or mb_total < 100:
+        return
     path = get_data_path("overview_summary_cache.json")
     tmp_path = path.with_suffix(path.suffix + ".tmp")
     try:
@@ -1126,11 +1152,11 @@ def _build_overview_summary(force_refresh: bool = False):
         f_movers = pool.submit(_safe_call, overview_visuals_service.get_canonical_market_movers, force_refresh=force_refresh, default={})
         f_indices = pool.submit(_safe_call, get_all_indices_tracker_data, force_refresh=force_refresh, default=[])
         f_port = pool.submit(_safe_call, portfolio_service.get_all_portfolios_comparison, force_refresh=False, default={})
-        f_rsi = pool.submit(_safe_call, rsi_service.get_rsi_summary, force_refresh=False, default={})
-        f_breadth = pool.submit(_safe_call, breadth_service.get_market_breadth_data, force_refresh=False, default={})
+        f_rsi = pool.submit(_safe_call, rsi_service.get_rsi_summary, force_refresh=force_refresh, default={})
+        f_breadth = pool.submit(_safe_call, breadth_service.get_market_breadth_data, force_refresh=force_refresh, default={})
         f_lead = pool.submit(_safe_call, overview_visuals_service.get_multi_timeframe_return_leaderboards, default={})
         f_sec30 = pool.submit(_safe_call, overview_visuals_service.get_sector_30d_movement, force_refresh=False, default={})
-        f_atlas = pool.submit(_safe_call, atlas_service.get_atlas_analytics_data, force_refresh=False, default={})
+        f_atlas = pool.submit(_safe_call, atlas_service.get_atlas_analytics_data, force_refresh=force_refresh, default={})
 
         wl_comp = f_wl.result() or {}
         movers = f_movers.result() or {}
@@ -1484,13 +1510,15 @@ def _build_overview_summary(force_refresh: bool = False):
         "quotes_updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S IST"),
         "last_synced_at": last_synced_date or datetime.now().strftime("%Y-%m-%d"),
         "updatedAt": datetime.now().strftime("%H:%M:%S"),
+        "_schema_version": _OVERVIEW_SCHEMA_VERSION,
         "_snapshot_generated_at": datetime.now().isoformat(),
         "_refreshing": False
     }
-    _OVERVIEW_SUMMARY_CACHE["data"] = result
-    _OVERVIEW_SUMMARY_CACHE["time"] = datetime.now().timestamp()
-    _OVERVIEW_SUMMARY_CACHE["version"] = current_version
-    _persist_overview_snapshot(result)
+    if universe_breadth.get("total", 0) >= 100:
+        _OVERVIEW_SUMMARY_CACHE["data"] = result
+        _OVERVIEW_SUMMARY_CACHE["time"] = datetime.now().timestamp()
+        _OVERVIEW_SUMMARY_CACHE["version"] = current_version
+        _persist_overview_snapshot(result)
     return result
 
 

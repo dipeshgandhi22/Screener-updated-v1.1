@@ -723,105 +723,138 @@ def sync_nse_bhavcopy_history(max_trading_days: int = 260, lookback_calendar_day
 
     logger.info(f"Fetching {len(dates_to_fetch)} NSE UDiFF Bhavcopy days (existing full days: {len(existing_full_dates)})...")
 
-    fetched_by_date: Dict[str, List[Dict[str, Any]]] = {}
-    with ThreadPoolExecutor(max_workers=12) as pool:
-        fut_map = {pool.submit(_fetch_single_nse_bhavcopy, d): d for d in dates_to_fetch}
-        for fut in as_completed(fut_map):
-            d = fut_map[fut]
-            try:
-                res = fut.result()
-                if res:
-                    fetched_by_date[d] = res
-            except Exception:
-                pass
+    # Progressive batching: fetch newest 35 days FIRST so Breadth/RSI/Atlas/Overview become
+    # operational within ~10s on a cold empty DB, then backfill remaining days in low-RAM 60-day chunks.
+    batches: List[List[str]] = []
+    if len(existing_full_dates) < 35 and len(dates_to_fetch) > 35:
+        batches.append(dates_to_fetch[:35])
+        rest = dates_to_fetch[35:]
+        for i in range(0, len(rest), 60):
+            batches.append(rest[i:i + 60])
+    else:
+        for i in range(0, len(dates_to_fetch), 60):
+            batches.append(dates_to_fetch[i:i + 60])
 
-    if not fetched_by_date:
+    try:
+        import results_service as _rs
+        _sector_fn = _rs.map_to_canonical_sector
+    except Exception:
+        _sector_fn = None
+
+    total_fetched_days = 0
+    total_bars_inserted = 0
+    all_unique_syms: set = set()
+    latest_fetched_date: Optional[str] = None
+    now_iso = datetime.now(IST).isoformat()
+
+    for b_idx, batch_dates in enumerate(batches):
+        fetched_by_date: Dict[str, List[Dict[str, Any]]] = {}
+        with ThreadPoolExecutor(max_workers=12) as pool:
+            fut_map = {pool.submit(_fetch_single_nse_bhavcopy, d): d for d in batch_dates}
+            for fut in as_completed(fut_map):
+                d = fut_map[fut]
+                try:
+                    res = fut.result()
+                    if res:
+                        fetched_by_date[d] = res
+                except Exception:
+                    pass
+
+        if not fetched_by_date:
+            continue
+
+        sorted_dates = sorted(fetched_by_date.keys())
+        batch_bars: List[Dict[str, Any]] = []
+        latest_meta_by_sym: Dict[str, Dict[str, Any]] = {}
+        recent_30_dates = set(sorted_dates[-30:]) if b_idx == 0 else set()
+        eod_bhav_rows: List[Tuple] = []
+
+        for d in sorted_dates:
+            for r in fetched_by_date[d]:
+                batch_bars.append({
+                    "symbol": r["symbol"],
+                    "bar_date": r["bar_date"],
+                    "open": r["open"],
+                    "high": r["high"],
+                    "low": r["low"],
+                    "close": r["close"],
+                    "volume": r["volume"],
+                })
+                latest_meta_by_sym[r["symbol"]] = r
+                all_unique_syms.add(r["symbol"])
+                if d in recent_30_dates:
+                    pct_chg = round(((r["close"] - r["prev_close"]) / r["prev_close"]) * 100.0, 2) if r["prev_close"] > 0 else 0.0
+                    eod_bhav_rows.append((
+                        r["symbol"], r["bar_date"], r["open"], r["high"], r["low"],
+                        r["close"], r["prev_close"], pct_chg, int(r["volume"]), r["turnover_cr"], now_iso
+                    ))
+
+        for i in range(0, len(batch_bars), 50000):
+            upsert_daily_bars(batch_bars[i:i + 50000])
+
+        total_fetched_days += len(sorted_dates)
+        total_bars_inserted += len(batch_bars)
+        if not latest_fetched_date or sorted_dates[-1] > latest_fetched_date:
+            latest_fetched_date = sorted_dates[-1]
+
+        if b_idx == 0:
+            try:
+                sym_upsert_rows = []
+                for sym, meta in latest_meta_by_sym.items():
+                    series = meta["series"]
+                    seg = "SME" if series in ("SM", "ST") else "MAINBOARD"
+                    inferred_sec = _sector_fn(None, meta["name"], sym) if _sector_fn else "General"
+                    if not inferred_sec or inferred_sec == "Diversified":
+                        inferred_sec = "General"
+                    sym_upsert_rows.append((
+                        sym, meta["isin"] or None, meta["name"] or sym, series, seg, inferred_sec, "NSE_BHAVCOPY", 1, now_iso
+                    ))
+
+                with _tdb.get_db_connection() as tconn:
+                    tconn.executemany("""
+                        INSERT INTO symbols (symbol, isin, company_name, series, segment, sector, sector_source, is_active, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT(symbol) DO UPDATE SET
+                            company_name = CASE WHEN symbols.company_name IS NULL OR symbols.company_name = '' OR symbols.company_name = symbols.symbol THEN excluded.company_name ELSE symbols.company_name END,
+                            isin = COALESCE(NULLIF(symbols.isin, ''), excluded.isin),
+                            series = excluded.series,
+                            segment = excluded.segment,
+                            sector = CASE WHEN symbols.sector IS NULL OR symbols.sector = '' OR symbols.sector = 'General' THEN excluded.sector ELSE symbols.sector END,
+                            is_active = 1,
+                            updated_at = excluded.updated_at
+                    """, sym_upsert_rows)
+                    if eod_bhav_rows:
+                        tconn.executemany("""
+                            INSERT OR REPLACE INTO eod_bhavcopy
+                            (symbol, trade_date, open, high, low, close, prev_close, pct_change, volume, turnover_cr, updated_at)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """, eod_bhav_rows)
+                    tconn.commit()
+                logger.info(f"Synced {len(sym_upsert_rows)} active NSE equities and {len(eod_bhav_rows)} recent EOD rows to terminal.db.")
+            except Exception as e:
+                logger.warning(f"Error syncing NSE symbols/bhavcopy to terminal.db: {e}")
+
+            # Fast initial readiness: if backfilling multiple batches from cold start, compute
+            # interim technicals right after the newest 35 days so all views load immediately!
+            if len(batches) > 1 and len(existing_full_dates) < 35:
+                try:
+                    recompute_all_technicals_from_bars(sync_terminal_db=True)
+                    logger.info("Fast-start technicals ready after initial 35-day batch; continuing historical backfill...")
+                except Exception as e:
+                    logger.debug(f"Interim technicals recompute note: {e}")
+
+    if total_fetched_days == 0:
         logger.warning("No NSE Bhavcopy files retrieved in this sync window.")
         return {"fetched_days": 0, "existing_days": len(existing_full_dates), "rows_inserted": 0}
 
-    # Sort chronologically and trim to max_trading_days newest dates
-    sorted_dates = sorted(fetched_by_date.keys())
-    all_bars: List[Dict[str, Any]] = []
-    latest_meta_by_sym: Dict[str, Dict[str, Any]] = {}
-    recent_30_dates = set(sorted_dates[-30:])
-    eod_bhav_rows: List[Tuple] = []
-    now_iso = datetime.now(IST).isoformat()
-
-    for d in sorted_dates:
-        day_rows = fetched_by_date[d]
-        for r in day_rows:
-            all_bars.append({
-                "symbol": r["symbol"],
-                "bar_date": r["bar_date"],
-                "open": r["open"],
-                "high": r["high"],
-                "low": r["low"],
-                "close": r["close"],
-                "volume": r["volume"],
-            })
-            latest_meta_by_sym[r["symbol"]] = r
-            if d in recent_30_dates:
-                pct_chg = round(((r["close"] - r["prev_close"]) / r["prev_close"]) * 100.0, 2) if r["prev_close"] > 0 else 0.0
-                eod_bhav_rows.append((
-                    r["symbol"], r["bar_date"], r["open"], r["high"], r["low"],
-                    r["close"], r["prev_close"], pct_chg, int(r["volume"]), r["turnover_cr"], now_iso
-                ))
-
-    # Batch upsert daily_bars in chunks of 50,000 for fast WAL writes
-    for i in range(0, len(all_bars), 50000):
-        upsert_daily_bars(all_bars[i:i + 50000])
-
-    # Sync discovered active NSE symbols + recent EOD bhavcopy into terminal.db
-    try:
-        try:
-            import results_service as _rs
-            _sector_fn = _rs.map_to_canonical_sector
-        except Exception:
-            _sector_fn = None
-
-        sym_upsert_rows = []
-        for sym, meta in latest_meta_by_sym.items():
-            series = meta["series"]
-            seg = "SME" if series in ("SM", "ST") else "MAINBOARD"
-            inferred_sec = _sector_fn(None, meta["name"], sym) if _sector_fn else "General"
-            if not inferred_sec or inferred_sec == "Diversified":
-                inferred_sec = "General"
-            sym_upsert_rows.append((
-                sym, meta["isin"] or None, meta["name"] or sym, series, seg, inferred_sec, "NSE_BHAVCOPY", 1, now_iso
-            ))
-
-        with _tdb.get_db_connection() as tconn:
-            tconn.executemany("""
-                INSERT INTO symbols (symbol, isin, company_name, series, segment, sector, sector_source, is_active, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(symbol) DO UPDATE SET
-                    company_name = CASE WHEN symbols.company_name IS NULL OR symbols.company_name = '' OR symbols.company_name = symbols.symbol THEN excluded.company_name ELSE symbols.company_name END,
-                    isin = COALESCE(NULLIF(symbols.isin, ''), excluded.isin),
-                    series = excluded.series,
-                    segment = excluded.segment,
-                    sector = CASE WHEN symbols.sector IS NULL OR symbols.sector = '' OR symbols.sector = 'General' THEN excluded.sector ELSE symbols.sector END,
-                    is_active = 1,
-                    updated_at = excluded.updated_at
-            """, sym_upsert_rows)
-            if eod_bhav_rows:
-                tconn.executemany("""
-                    INSERT OR REPLACE INTO eod_bhavcopy
-                    (symbol, trade_date, open, high, low, close, prev_close, pct_change, volume, turnover_cr, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, eod_bhav_rows)
-            tconn.commit()
-        logger.info(f"Synced {len(sym_upsert_rows)} active NSE equities and {len(eod_bhav_rows)} recent EOD rows to terminal.db.")
-    except Exception as e:
-        logger.warning(f"Error syncing NSE symbols/bhavcopy to terminal.db: {e}")
-
-    latest_fetched_date = sorted_dates[-1]
-    set_last_synced_trading_date(latest_fetched_date)
-    logger.info(f"NSE Bhavcopy sync complete: {len(sorted_dates)} days, {len(all_bars)} bars, {len(latest_meta_by_sym)} unique active NSE stocks.")
+    if latest_fetched_date:
+        set_last_synced_trading_date(latest_fetched_date)
+    logger.info(f"NSE Bhavcopy sync complete: {total_fetched_days} days, {total_bars_inserted} bars, {len(all_unique_syms)} unique active NSE stocks.")
     return {
-        "fetched_days": len(sorted_dates),
+        "fetched_days": total_fetched_days,
         "existing_days": len(existing_full_dates),
-        "rows_inserted": len(all_bars),
-        "unique_symbols": len(latest_meta_by_sym),
+        "rows_inserted": total_bars_inserted,
+        "unique_symbols": len(all_unique_syms),
         "latest_date": latest_fetched_date,
     }
 
@@ -1314,6 +1347,12 @@ def reconcile_market_data_if_needed(force: bool = False):
     try:
         import rsi_service
         rsi_service.clear_rsi_cache()
+    except Exception:
+        pass
+    try:
+        import main as _main_mod
+        if hasattr(_main_mod, "clear_overview_cache"):
+            _main_mod.clear_overview_cache()
     except Exception:
         pass
 

@@ -13,16 +13,19 @@ import csv
 import json
 import math
 import logging
+import threading
 from typing import Dict, Any, List, Optional
 from datetime import datetime
 from pathlib import Path
-from app_paths import get_data_path
+from app_paths import get_data_path, get_data_dir
 import db
 from peer_data import INDIAN_PEER_GROUPS
 
 logger = logging.getLogger("atlas_service")
 
 _ATLAS_CACHE: Dict[str, Any] = {"data": None, "time": 0, "version": 0}
+_ATLAS_LOCK = threading.Lock()
+_ATLAS_SCHEMA_VERSION = 3
 _INDUSTRY_MAP_CACHE: Optional[Dict[str, str]] = None
 
 SECTOR_CANONICAL_MAP = {
@@ -284,9 +287,17 @@ def get_industry_mapping() -> Dict[str, str]:
 
 
 def clear_atlas_cache():
-    """Invalidates the in-memory Atlas analytics cache."""
+    """Invalidates the in-memory and on-disk Atlas analytics cache."""
     global _ATLAS_CACHE
-    _ATLAS_CACHE = {"data": None, "time": 0}
+    _ATLAS_CACHE = {"data": None, "time": 0, "version": 0}
+    try:
+        for p in get_data_dir().glob("closing_atlas_*.json"):
+            try:
+                p.unlink(missing_ok=True)
+            except Exception:
+                pass
+    except Exception:
+        pass
 
 
 def get_atlas_analytics_data(force_refresh: bool = False, universe: str = "ALL_NSE_EQ") -> Dict[str, Any]:
@@ -294,13 +305,50 @@ def get_atlas_analytics_data(force_refresh: bool = False, universe: str = "ALL_N
     global _ATLAS_CACHE
     now = datetime.now().timestamp()
     import quote_service
+    is_open = quote_service.is_indian_market_open()
     current_version = quote_service.get_snapshot_version()
+    effective_ttl = 60.0 if is_open else 43200.0  # 12 hours off-market
+    disk_cache_file = get_data_path(f"closing_atlas_{universe}.json")
 
-    if force_refresh or _ATLAS_CACHE.get("version", 0) != current_version:
-        _ATLAS_CACHE["data"] = None
-        _ATLAS_CACHE["time"] = 0
-    elif _ATLAS_CACHE.get("data") and _ATLAS_CACHE.get("universe") == universe and (now - _ATLAS_CACHE.get("time", 0)) < 60:
-        return _ATLAS_CACHE["data"]
+    def _is_valid_atlas(payload: Optional[Dict[str, Any]]) -> bool:
+        if not payload or payload.get("empty") or "error" in payload:
+            return False
+        if payload.get("_schema_version") != _ATLAS_SCHEMA_VERSION:
+            return False
+        return len(payload.get("all_stocks") or []) > 0
+
+    if not force_refresh and not (is_open and _ATLAS_CACHE.get("version", 0) != current_version):
+        if _ATLAS_CACHE.get("universe") == universe and (now - _ATLAS_CACHE.get("time", 0)) < effective_ttl and _is_valid_atlas(_ATLAS_CACHE.get("data")):
+            return _ATLAS_CACHE["data"]
+
+    with _ATLAS_LOCK:
+        now = datetime.now().timestamp()
+        if force_refresh or (is_open and _ATLAS_CACHE.get("version", 0) != current_version):
+            _ATLAS_CACHE["data"] = None
+            _ATLAS_CACHE["time"] = 0
+        elif _ATLAS_CACHE.get("universe") == universe and (now - _ATLAS_CACHE.get("time", 0)) < effective_ttl and _is_valid_atlas(_ATLAS_CACHE.get("data")):
+            return _ATLAS_CACHE["data"]
+
+        if not force_refresh and not is_open and disk_cache_file.exists():
+            try:
+                if (now - disk_cache_file.stat().st_mtime) < effective_ttl:
+                    with open(disk_cache_file, "r", encoding="utf-8") as f:
+                        disk_data = json.load(f)
+                    if _is_valid_atlas(disk_data):
+                        _ATLAS_CACHE["data"] = disk_data
+                        _ATLAS_CACHE["time"] = now
+                        _ATLAS_CACHE["version"] = current_version
+                        _ATLAS_CACHE["universe"] = universe
+                        return disk_data
+            except Exception:
+                pass
+
+        return _compute_atlas_analytics_data(universe, current_version, disk_cache_file)
+
+
+def _compute_atlas_analytics_data(universe: str, current_version: int, disk_cache_file: Path) -> Dict[str, Any]:
+    global _ATLAS_CACHE
+    now = datetime.now().timestamp()
 
     # 1. Load broad constituents, quote cache, market_data_engine full universe, and master metadata
     import market_data_engine
@@ -320,7 +368,7 @@ def get_atlas_analytics_data(force_refresh: bool = False, universe: str = "ALL_N
     fund_db_map: Dict[str, Dict[str, Any]] = {}
     try:
         with db.get_db_connection() as conn:
-            for r in conn.execute("SELECT symbol, company_name AS name, sector, industry FROM symbols").fetchall():
+            for r in conn.execute("SELECT symbol, company_name AS name, sector, industry, COALESCE(isin, '') AS isin FROM symbols").fetchall():
                 sym_db_map[str(r["symbol"]).replace(".NS", "").replace(".BO", "").strip().upper()] = dict(r)
             for r in conn.execute("SELECT symbol, market_cap_cr, pe, pb, roe FROM fundamentals").fetchall():
                 fund_db_map[str(r["symbol"]).replace(".NS", "").replace(".BO", "").strip().upper()] = dict(r)
@@ -392,6 +440,8 @@ def get_atlas_analytics_data(force_refresh: bool = False, universe: str = "ALL_N
         live_q = all_live_clean.get(clean) or {}
         s_row = sym_db_map.get(clean) or {}
         f_row = fund_db_map.get(clean) or {}
+        if db.is_etf_or_fund(clean, s_row.get("name") or q.get("name") or c.get("name") or "", s_row.get("isin", "")):
+            continue
 
         cmp_val = _safe_float(live_q.get("cmp"), 0.0)
         if cmp_val <= 0:
@@ -902,8 +952,7 @@ def get_atlas_analytics_data(force_refresh: bool = False, universe: str = "ALL_N
             "smart_money_count": sm_sec_cnt,
             "accumulation_count": acc_sec_cnt,
             "quality_count": qual_sec_cnt,
-            "symbols": [x["symbol"] for x in s_list],
-            "stocks": sorted(s_list, key=lambda x: float(x.get("diff_40w_pct") or 0.0), reverse=True)
+            "symbols": [x["symbol"] for x in sorted(s_list, key=lambda x: float(x.get("diff_40w_pct") or 0.0), reverse=True)]
         })
 
     # Sort rankings across 4W, 20W, 30W, 40W, 52W, 52W High, 52W Low, and Early Leading Momentum
@@ -933,21 +982,15 @@ def get_atlas_analytics_data(force_refresh: bool = False, universe: str = "ALL_N
         reverse=True
     )
 
+    # Keep kpi_stocks compact on the wire (frontend resolves full EMA lists directly from all_stocks)
+    acc_stocks = [s for s in active_stocks if s.get("in_accumulation_zone")]
+    sm_stocks = [s for s in active_stocks if s.get("has_smart_money")]
     kpi_stocks = {
-        "above_200ema": stocks_above_200,
-        "above_50ema": stocks_above_50,
-        "above_20ema": stocks_above_20,
-        "above_200dma": stocks_above_200,
-        "above_50dma": stocks_above_50,
-        "above_20dma": stocks_above_20,
-        "above_10w_ema": stocks_above_10w,
-        "above_20w_ema": stocks_above_20w,
-        "above_40w_ema": stocks_above_40w,
-        "highs_52w": stocks_high_52w,
-        "lows_52w": stocks_low_52w,
-        "volume_surge": stocks_vol_surge,
-        "accumulation_zone": [s for s in active_stocks if s.get("in_accumulation_zone")],
-        "smart_money": [s for s in active_stocks if s.get("has_smart_money")],
+        "highs_52w": stocks_high_52w[:250],
+        "lows_52w": stocks_low_52w[:250],
+        "volume_surge": stocks_vol_surge[:250],
+        "accumulation_zone": acc_stocks[:250],
+        "smart_money": sm_stocks[:250],
         "investor_focus": [],
         "max_matched_stocks": []
     }
@@ -1110,10 +1153,10 @@ def get_atlas_analytics_data(force_refresh: bool = False, universe: str = "ALL_N
         reverse=True
     )[:50]
 
-    # G. Cap-Wise Breakouts (Above 20 DMA)
-    large_cap_breakouts = sorted([s for s in large_stocks if s["above_20"]], key=lambda x: float(x.get("day_pct") or 0.0), reverse=True)
-    mid_cap_breakouts = sorted([s for s in mid_stocks if s["above_20"]], key=lambda x: float(x.get("day_pct") or 0.0), reverse=True)
-    small_cap_breakouts = sorted([s for s in small_stocks if s["above_20"]], key=lambda x: float(x.get("day_pct") or 0.0), reverse=True)
+    # G. Cap-Wise Breakouts (Above 20 DMA, top 200 per tier for crisp wire size)
+    large_cap_breakouts = sorted([s for s in large_stocks if s["above_20"]], key=lambda x: float(x.get("day_pct") or 0.0), reverse=True)[:200]
+    mid_cap_breakouts = sorted([s for s in mid_stocks if s["above_20"]], key=lambda x: float(x.get("day_pct") or 0.0), reverse=True)[:200]
+    small_cap_breakouts = sorted([s for s in small_stocks if s["above_20"]], key=lambda x: float(x.get("day_pct") or 0.0), reverse=True)[:200]
 
     # Symbol sets for scanner matching
     promoter_syms = {x["symbol"] for x in promoters_increasing}
@@ -1218,16 +1261,17 @@ def get_atlas_analytics_data(force_refresh: bool = False, universe: str = "ALL_N
             "max_matched_stocks": max_matched_stocks_top50,
             "investor_focus": max_matched_stocks_top50,
             "investor_accumulation": kpi_stocks["accumulation_zone"],
-            "float_absorption": float_absorption_list,
-            "minervini": minervini_list,
-            "high_52w": high_52w_list,
-            "surge_5x3_weekly": surge_5x3_weekly,
-            "surge_5x3_daily": surge_5x3_daily,
+            "float_absorption": float_absorption_list[:200],
+            "minervini": minervini_list[:250],
+            "high_52w": high_52w_list[:250],
+            "surge_5x3_weekly": surge_5x3_weekly[:200],
+            "surge_5x3_daily": surge_5x3_daily[:200],
             "return_leaders": return_leaders
         },
         "return_leaders": return_leaders,
         "syncing": _is_syncing(),
         "empty": len(active_stocks) == 0,
+        "_schema_version": _ATLAS_SCHEMA_VERSION,
         "updated_at": datetime.now().strftime("%I:%M %p, %d %b %Y"),
         "quotes_updated_at": (
             datetime.fromtimestamp(get_data_path("atlas_quotes_cache.json").stat().st_mtime).strftime("%d %b %Y, %I:%M %p IST")
@@ -1243,4 +1287,10 @@ def get_atlas_analytics_data(force_refresh: bool = False, universe: str = "ALL_N
         _ATLAS_CACHE["data"] = cleaned_payload
         _ATLAS_CACHE["time"] = now
         _ATLAS_CACHE["version"] = current_version
+        _ATLAS_CACHE["universe"] = universe
+        try:
+            with open(disk_cache_file, "w", encoding="utf-8") as f:
+                json.dump(cleaned_payload, f)
+        except Exception:
+            pass
     return cleaned_payload

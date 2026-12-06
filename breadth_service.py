@@ -513,7 +513,7 @@ def _load_universe_constituents(universe: str = "ALL_NSE_EQ") -> List[Dict[str, 
         fund_db_map = {}
         try:
             with db.get_db_connection() as tconn:
-                for r in tconn.execute("SELECT symbol, company_name AS name, sector, industry, segment FROM symbols").fetchall():
+                for r in tconn.execute("SELECT symbol, company_name AS name, sector, industry, segment, COALESCE(isin, '') AS isin FROM symbols").fetchall():
                     sym_db_map[str(r["symbol"]).replace(".NS", "").replace(".BO", "").strip().upper()] = dict(r)
                 for r in tconn.execute("SELECT symbol, market_cap_cr, pe, pb, roe FROM fundamentals").fetchall():
                     fund_db_map[str(r["symbol"]).replace(".NS", "").replace(".BO", "").strip().upper()] = dict(r)
@@ -552,6 +552,10 @@ def _load_universe_constituents(universe: str = "ALL_NSE_EQ") -> List[Dict[str, 
             c = csv_map.get(clean) or {}
             s_row = sym_db_map.get(clean) or {}
             f_row = fund_db_map.get(clean) or {}
+            stock_name = s_row.get("name") or c.get("Company Name") or clean
+            if db.is_etf_or_fund(clean, stock_name, s_row.get("isin", "")):
+                tracked_map.pop(clean, None)
+                continue
 
             mcap_v = float(f_row.get("market_cap_cr") or v.get("mcap_cr") or 0.0)
             sec_v = (s_row.get("sector") if s_row.get("sector") not in (None, "", "General") else None) or v.get("sector") or c.get("Industry") or "General"
@@ -562,7 +566,8 @@ def _load_universe_constituents(universe: str = "ALL_NSE_EQ") -> List[Dict[str, 
                 tracked_map[clean] = {
                     "symbol": f"{clean}.NS",
                     "cleanSymbol": clean,
-                    "name": s_row.get("name") or c.get("Company Name") or clean,
+                    "name": stock_name,
+                    "isin": s_row.get("isin", ""),
                     "sector": sec_v,
                     "industry": ind_v,
                     "cmp": cmp_val,
@@ -584,10 +589,13 @@ def _load_universe_constituents(universe: str = "ALL_NSE_EQ") -> List[Dict[str, 
                     "low52": float(t.get("low52") or cmp_val),
                     "rsi_14": float(t.get("rsi_14") or 50.0),
                     "vol_multiplier": float(t.get("vol_multiplier") or 1.0),
+                    "avg_turnover_20d_cr": float(t.get("avg_turnover_20d_cr") or 0.0),
                     "sparkline": []
                 }
             else:
                 ex = tracked_map[clean]
+                if not ex.get("isin") and s_row.get("isin"):
+                    ex["isin"] = s_row["isin"]
                 if not ex.get("mcapCr") and mcap_v > 0:
                     ex["mcapCr"] = mcap_v
                     ex["mcapLakhCr"] = round(mcap_v / 100000.0, 2)
@@ -609,8 +617,16 @@ def _load_universe_constituents(universe: str = "ALL_NSE_EQ") -> List[Dict[str, 
                     ex["rsi_14"] = float(t["rsi_14"])
                 if t.get("vol_multiplier") is not None:
                     ex["vol_multiplier"] = float(t["vol_multiplier"])
+                if t.get("avg_turnover_20d_cr") is not None:
+                    ex["avg_turnover_20d_cr"] = float(t["avg_turnover_20d_cr"])
     except Exception as e:
         logger.warning(f"Error merging full-universe technicals in breadth_service: {e}")
+
+    # Final ETF/Liquid Fund/MF scrub across all sources
+    tracked_map = {
+        k: v for k, v in tracked_map.items()
+        if not db.is_etf_or_fund(k, v.get("name", ""), v.get("isin", ""))
+    }
 
     # Scoping by requested universe
     if universe:
@@ -1130,8 +1146,10 @@ def calculate_market_breadth(universe: str = "ALL_NSE_EQ") -> Dict[str, Any]:
             "stage2_status": stage2_status,
             "stage2_label": stage2_label,
             "slope_40w": slope_40w,
-            "sparkline": c.get("sparkline") or sp_1m
         }
+        sp_vals = c.get("sparkline") or sp_1m
+        if sp_vals:
+            item_row["sparkline"] = [round(float(v), 2) for v in sp_vals[-15:]]
         all_items.append(item_row)
 
         # 1. Above 50 EMA & 50 EMA >= 200 EMA (Trend Template)
@@ -1264,15 +1282,11 @@ def calculate_market_breadth(universe: str = "ALL_NSE_EQ") -> Dict[str, Any]:
             status = "Lagging / Bearish"
             status_color = "rose"
 
-        sec_stocks = [item for item in all_items if (item.get("sector") or "General") == sec_name]
-        sec_stocks.sort(key=lambda x: x["day_pct"], reverse=True)
-
         sector_list.append({
             "sector": sec_name,
             "name": sec_name,
             "count": sec_data["total"],
             "total": sec_data["total"],
-            "stocks": sec_stocks,
             "above_40w": above_40w,
             "pct_above_40w": pct_40w,
             "above_40w_ema": {"pct": pct_40w, "count": above_40w},
@@ -1480,32 +1494,10 @@ def calculate_market_breadth(universe: str = "ALL_NSE_EQ") -> Dict[str, Any]:
 
     flows = get_institutional_flows()
 
-    # Build interactive drilldown constituent groups for instant client-side inspection
+    # Send full all_constituents once; client hydrates all EMA/A-D/52W/sector/cap drilldown buckets instantaneously
+    all_constituents_sorted = sorted(all_items, key=lambda x: x["mcap_cr"], reverse=True)
     drilldowns = {
-        "above_20dma": sorted([x for x in all_items if x["is_above_20"]], key=lambda x: x["diff_20_pct"], reverse=True),
-        "below_20dma": sorted([x for x in all_items if not x["is_above_20"]], key=lambda x: x["diff_20_pct"]),
-        "above_50dma": sorted([x for x in all_items if x["is_above_50"]], key=lambda x: x["diff_50_pct"], reverse=True),
-        "below_50dma": sorted([x for x in all_items if not x["is_above_50"]], key=lambda x: x["diff_50_pct"]),
-        "above_200dma": sorted([x for x in all_items if x["is_above_200"]], key=lambda x: x["diff_200_pct"], reverse=True),
-        "below_200dma": sorted([x for x in all_items if not x["is_above_200"]], key=lambda x: x["diff_200_pct"]),
-        "above_10w_ema": sorted([x for x in all_items if x.get("is_above_10w", x["is_above_50"])], key=lambda x: x.get("diff_10w_pct", x["diff_50_pct"]), reverse=True),
-        "below_10w_ema": sorted([x for x in all_items if not x.get("is_above_10w", x["is_above_50"])], key=lambda x: x.get("diff_10w_pct", x["diff_50_pct"])),
-        "above_20w_ema": sorted([x for x in all_items if x.get("is_above_20w", x["is_above_50"])], key=lambda x: x.get("diff_20w_pct", x["diff_50_pct"]), reverse=True),
-        "below_20w_ema": sorted([x for x in all_items if not x.get("is_above_20w", x["is_above_50"])], key=lambda x: x.get("diff_20w_pct", x["diff_50_pct"])),
-        "above_40w_ema": sorted([x for x in all_items if x.get("is_above_40w", x["is_above_200"])], key=lambda x: x.get("diff_40w_pct", x["diff_200_pct"]), reverse=True),
-        "below_40w_ema": sorted([x for x in all_items if not x.get("is_above_40w", x["is_above_200"])], key=lambda x: x.get("diff_40w_pct", x["diff_200_pct"])),
-        "advances": sorted([x for x in all_items if x["day_pct"] > 0], key=lambda x: x["day_pct"], reverse=True),
-        "declines": sorted([x for x in all_items if x["day_pct"] < 0], key=lambda x: x["day_pct"]),
-        "unchanged": [x for x in all_items if x["day_pct"] == 0],
-        "highs_52w": sorted([x for x in all_items if x["pct_from_high52"] >= -2.5], key=lambda x: x["pct_from_high52"], reverse=True),
-        "lows_52w": sorted([x for x in all_items if x.get("low52") and x["cmp"] <= float(x["low52"]) * 1.025], key=lambda x: x["pct_from_low52"]),
-        "up_gt_5": [x for x in all_items if x["day_pct"] >= 5.0],
-        "up_2_to_5": [x for x in all_items if 2.0 <= x["day_pct"] < 5.0],
-        "up_0_to_2": [x for x in all_items if 0.0 < x["day_pct"] < 2.0],
-        "down_0_to_2": [x for x in all_items if -2.0 < x["day_pct"] < 0.0],
-        "down_2_to_5": [x for x in all_items if -5.0 < x["day_pct"] <= -2.0],
-        "down_lt_5": [x for x in all_items if x["day_pct"] <= -5.0],
-        "all_constituents": sorted(all_items, key=lambda x: x["mcap_cr"], reverse=True)
+        "all_constituents": all_constituents_sorted
     }
 
     # Annotate all constituents with multi-scanner matching confluence tags
@@ -1636,84 +1628,84 @@ def calculate_market_breadth(universe: str = "ALL_NSE_EQ") -> Dict[str, Any]:
                 "name": "★ Most Matched Scanners (Multi-Confluence)",
                 "description": "Multi-scanner confluence leaders triggering multiple trend template, breakout, momentum, and institutional accumulation scans simultaneously",
                 "count": len(scanner_most_matched),
-                "items": scanner_most_matched
+                "items": scanner_most_matched[:250]
             },
             "all_universe": {
                 "id": "all_universe",
                 "name": "Entire Stock Universe",
                 "description": "Complete universe of all tracked market equities with full technical, EMA, and valuation metrics",
                 "count": len(all_items),
-                "items": sorted(all_items, key=lambda x: x["mcap_cr"], reverse=True)
+                "items": []
             },
             "all_bullish": {
                 "id": "all_bullish",
                 "name": "Entire Market Above 50 & 200 EMA",
                 "description": "All stocks across the entire market trading above 50 EMA and 50 EMA > 200 EMA",
                 "count": len(scanner_all_bullish),
-                "items": scanner_all_bullish
+                "items": scanner_all_bullish[:250]
             },
             "large_cap_trend": {
                 "id": "large_cap_trend",
                 "name": "Large Cap Stocks Above 50 & 200 EMA",
                 "description": "Large cap stocks (>₹25,000 Cr) trading above 50 EMA and 50 EMA > 200 EMA",
                 "count": len(scanner_large_cap),
-                "items": scanner_large_cap
+                "items": scanner_large_cap[:250]
             },
             "mid_cap_trend": {
                 "id": "mid_cap_trend",
                 "name": "Mid Cap Stocks Above 50 & 200 EMA",
                 "description": "Mid cap stocks (₹5,000 - ₹25,000 Cr) trading above 50 EMA and 50 EMA > 200 EMA",
                 "count": len(scanner_mid_cap),
-                "items": scanner_mid_cap
+                "items": scanner_mid_cap[:250]
             },
             "minervini": {
                 "id": "minervini",
                 "name": "Minervini Stage 2 Trend Template",
                 "description": "Mark Minervini criteria: Price > 50 & 200 EMA, >25% off 52W low, within 25% of 52W high",
                 "count": len(scanner_minervini),
-                "items": scanner_minervini
+                "items": scanner_minervini[:250]
             },
             "stage2_entered": {
                 "id": "stage2_entered",
                 "name": "Stan Weinstein Stage 2: Fresh Breakouts",
                 "description": "Stocks freshly advancing into Stage 2 trend with 50 EMA crossing above 200 EMA and positive momentum",
                 "count": len(scanner_stage2_entered),
-                "items": scanner_stage2_entered
+                "items": scanner_stage2_entered[:250]
             },
             "stage2_continuing": {
                 "id": "stage2_continuing",
                 "name": "Stan Weinstein Stage 2: Continuing Leaders",
                 "description": "Sustained Stage 2 leaders with rising 40-week (200 DMA) average and strong relative strength",
                 "count": len(scanner_stage2_continuing),
-                "items": scanner_stage2_continuing
+                "items": scanner_stage2_continuing[:250]
             },
             "stage2_exited": {
                 "id": "stage2_exited",
                 "name": "Stage 2 Breakdowns (Risk Warning)",
                 "description": "Stocks breaking down below key 50/200 DMA averages with deteriorating weekly slope",
                 "count": len(scanner_stage2_exited),
-                "items": scanner_stage2_exited
+                "items": scanner_stage2_exited[:250]
             },
             "high_52w": {
                 "id": "high_52w",
                 "name": "Stocks Nearest to 52-Week High",
                 "description": "Momentum leaders trading within 3.5% of their 52-week high",
                 "count": len(scanner_high_52w),
-                "items": scanner_high_52w
+                "items": scanner_high_52w[:250]
             },
             "momentum": {
                 "id": "momentum",
                 "name": "5% Momentum Screener",
                 "description": "Stocks moving up strongly today with positive trend participation",
                 "count": len(scanner_momentum),
-                "items": scanner_momentum
+                "items": scanner_momentum[:250]
             },
             "dii_buying": {
                 "id": "dii_buying",
                 "name": "DII Institutional Accumulation",
                 "description": "Stocks where Domestic Institutional Investors increased their stake",
                 "count": len(scanner_dii_buying),
-                "items": scanner_dii_buying
+                "items": scanner_dii_buying[:250]
             },
             "top_gainers": {
                 "id": "top_gainers",
@@ -1741,10 +1733,24 @@ def calculate_market_breadth(universe: str = "ALL_NSE_EQ") -> Dict[str, Any]:
     return _clean_floats(result)
 
 
+import threading as _b_threading
+_BREADTH_LOCK = _b_threading.Lock()
+_BREADTH_SCHEMA_VERSION = 3
+
+
 def clear_breadth_cache():
-    """Explicitly clears the in-memory market breadth calculation cache."""
+    """Explicitly clears the in-memory and on-disk market breadth calculation cache."""
     global _BREADTH_CACHE
     _BREADTH_CACHE = {"data": None, "time": 0}
+    try:
+        from app_paths import get_data_dir
+        for p in get_data_dir().glob("closing_breadth_*.json"):
+            try:
+                p.unlink(missing_ok=True)
+            except Exception:
+                pass
+    except Exception:
+        pass
 
 
 def get_market_breadth_data(force_refresh: bool = False, universe: str = "ALL_NSE_EQ") -> Dict[str, Any]:
@@ -1757,22 +1763,54 @@ def get_market_breadth_data(force_refresh: bool = False, universe: str = "ALL_NS
     cache_key = f"closing_breadth_{universe}.json"
     disk_cache_file = get_data_path(cache_key)
 
-    if force_refresh or (is_open and _BREADTH_CACHE.get("version", 0) != snap_version and (now - _BREADTH_CACHE["time"] >= 15.0)):
-        clear_breadth_cache()
-    elif _BREADTH_CACHE["data"] and _BREADTH_CACHE.get("universe") == universe and (now - _BREADTH_CACHE["time"] < effective_ttl):
-        cached_total = (_BREADTH_CACHE["data"].get("summary") or {}).get("total_tracked", 0)
-        if not (universe in ("ALL_NSE_EQ", "ALL_NSE_PLUS_SME") and cached_total < 1000):
+    def _is_valid_cached(payload: Optional[Dict[str, Any]]) -> bool:
+        if not payload or payload.get("empty") or "error" in payload:
+            return False
+        if payload.get("_schema_version") != _BREADTH_SCHEMA_VERSION:
+            return False
+        cached_total = (payload.get("summary") or {}).get("total_tracked", 0)
+        if universe in ("ALL_NSE_EQ", "ALL_NSE_PLUS_SME") and cached_total < 1000:
+            return False
+        return cached_total > 0
+
+    if not force_refresh and not (is_open and _BREADTH_CACHE.get("version", 0) != snap_version and (now - _BREADTH_CACHE.get("time", 0) >= 15.0)):
+        if _BREADTH_CACHE.get("universe") == universe and (now - _BREADTH_CACHE.get("time", 0) < effective_ttl) and _is_valid_cached(_BREADTH_CACHE.get("data")):
             return _BREADTH_CACHE["data"]
 
-    data = calculate_market_breadth(universe=universe)
-    if "error" not in data and not data.get("empty"):
-        _BREADTH_CACHE["data"] = data
-        _BREADTH_CACHE["time"] = now
-        _BREADTH_CACHE["version"] = snap_version
-        _BREADTH_CACHE["universe"] = universe
-        try:
-            with open(disk_cache_file, "w") as f:
-                json.dump(data, f)
-        except Exception:
-            pass
-    return data
+    with _BREADTH_LOCK:
+        now = time.time()
+        if force_refresh:
+            _BREADTH_CACHE["data"] = None
+            _BREADTH_CACHE["time"] = 0
+        elif _BREADTH_CACHE.get("universe") == universe and (now - _BREADTH_CACHE.get("time", 0) < effective_ttl) and _is_valid_cached(_BREADTH_CACHE.get("data")):
+            return _BREADTH_CACHE["data"]
+
+        # Instant disk cache restore during off-market hours / cold server restart
+        if not force_refresh and not is_open and disk_cache_file.exists():
+            try:
+                mtime_age = now - disk_cache_file.stat().st_mtime
+                if mtime_age < effective_ttl:
+                    with open(disk_cache_file, "r", encoding="utf-8") as f:
+                        disk_data = json.load(f)
+                    if _is_valid_cached(disk_data):
+                        _BREADTH_CACHE["data"] = disk_data
+                        _BREADTH_CACHE["time"] = now
+                        _BREADTH_CACHE["version"] = snap_version
+                        _BREADTH_CACHE["universe"] = universe
+                        return disk_data
+            except Exception:
+                pass
+
+        data = calculate_market_breadth(universe=universe)
+        if "error" not in data and not data.get("empty"):
+            data["_schema_version"] = _BREADTH_SCHEMA_VERSION
+            _BREADTH_CACHE["data"] = data
+            _BREADTH_CACHE["time"] = now
+            _BREADTH_CACHE["version"] = snap_version
+            _BREADTH_CACHE["universe"] = universe
+            try:
+                with open(disk_cache_file, "w", encoding="utf-8") as f:
+                    json.dump(data, f)
+            except Exception:
+                pass
+        return data

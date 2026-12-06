@@ -906,9 +906,51 @@ def run_migrations():
                 logger.error(f"Error seeding technical_snapshot from market_cache.db: {e}")
 
 
+import re as _re
+
+_ETF_FUND_SYM_RE = _re.compile(
+    r'(BEES|IETF|LIQUID|LIQID|GILT(?:BEES|ETF|IETF|5Y|10Y|20Y|ADD)|GSEC|BHARAT22|CPSEETF|MON100|MAFANG|MASPTOP50|MODEFENCE|'
+    r'SETFNIF|UTINIFT|NETF|NV20|NIFTY50|NIFTY100|NIFTYBEES|BANKBEES|GOLDBEES|SILVERBEES|'
+    r'JUNIORBEES|ITBEES|PHARMABEES|AUTOBEES|PSUBNKBEES|MID150|SMLCAP|SMALLCAP|'
+    r'EBBETF|BBETF|BHARATBOND|SDL26|SDL27|SDL28|SDL29|SDL30|SDL31|SDL32|'
+    r'GOLDETF|SILVERETF|SILVRETF|CASHETF|MOVALUE|MOMOMENTUM|MOHEALTH|MONIFTY|MOM100|'
+    r'HNGSNGBEES|CONSUMBEES|INFRABEES|DIVOPPBEES|ALPHAETF|LOWVOLIETF|MOM30IETF|'
+    r'QUAL30IETF|VAL30IETF|EVINDIA|TOP10ADD|SENSEXETF|SENSEXIETF|BSE500IETF|HDFCSML250|ETF$)',
+    _re.IGNORECASE,
+)
+_ETF_FUND_NAME_RE = _re.compile(
+    r'(\bETF\b|\bBEES\b|\bMUTUAL\s+FUND\b|\bMF\s*-|\bAMC\s*-|\bLIQUID\s+FUND\b|'
+    r'\bLIQUID\s+ETF\b|\bINDEX\s+FUND\b|\bGOLD\s+ETF\b|\bSILVER\s+ETF\b|\bNIFTY\s+\d+\b|'
+    r'\bSENSEX\b|\bBHARAT\s+BOND\b|\bNIP\s+IND\s+ETF\b|\bICICIPRAMC\b|\bKOTAKMAMC\b|'
+    r'\bDSPAMC\b|\bEDELAMC\b|\bGROWWAMC\b|\bAONEAMC\b|\b360ONEAMC\b|\bMIRAEAMC\b|'
+    r'\bAXISAMC\b|\bSBIAMC\b|\bTATAAMC\b|\bZERODHAAMC\b|\bANGELONEAMC\b|\bMOAMC\b)',
+    _re.IGNORECASE,
+)
+
+
+def is_etf_or_fund(symbol: str = "", company_name: str = "", isin: str = "") -> bool:
+    """Returns True for ETFs, Liquid Funds, Mutual Funds, Gold/Silver Bees, and G-Secs.
+    Uses SEBI's authoritative ISIN prefix (INF = MF/ETF, IN0 = Sovereign/G-Sec) with
+    name/symbol fallback while preserving real INE corporate equities (e.g., HDFCAMC, UTIAMC).
+    """
+    isin_u = str(isin or "").strip().upper()
+    if isin_u.startswith("INF") or isin_u.startswith("IN0"):
+        return True
+    name_s = str(company_name or "").strip()
+    if name_s and _ETF_FUND_NAME_RE.search(name_s):
+        return True
+    sym_u = str(symbol or "").replace(".NS", "").replace(".BO", "").strip().upper()
+    if sym_u and _ETF_FUND_SYM_RE.search(sym_u):
+        # Never exclude real corporate shares with verified INE ISIN
+        if isin_u.startswith("INE"):
+            return False
+        return True
+    return False
+
+
 def get_universe_symbols(conn: sqlite3.Connection, universe_type: str = "ALL_NSE_EQ") -> List[str]:
     """
-    Returns list of clean uppercase equity symbols matching the selected universe scope:
+    Returns list of clean uppercase pure-equity symbols (excluding ETFs, Liquid Funds & MFs):
     - ALL_NSE_EQ: Active Mainboard Equities (default)
     - ALL_NSE_PLUS_SME: Active Mainboard + SME Equities
     - LIQUID_1CR: Equities with 20-day average turnover >= ₹1 Crore
@@ -917,18 +959,23 @@ def get_universe_symbols(conn: sqlite3.Connection, universe_type: str = "ALL_NSE
     cursor = conn.cursor()
     u = (universe_type or "ALL_NSE_EQ").strip().upper()
     if u == "NIFTY_500":
-        cursor.execute("SELECT DISTINCT symbol FROM index_constituents WHERE index_name = 'NIFTY 500';")
+        cursor.execute("""
+            SELECT DISTINCT ic.symbol, COALESCE(s.company_name, '') AS company_name, COALESCE(s.isin, '') AS isin
+            FROM index_constituents ic
+            LEFT JOIN symbols s ON ic.symbol = s.symbol
+            WHERE ic.index_name = 'NIFTY 500';
+        """)
     elif u == "LIQUID_1CR":
         cursor.execute("""
-            SELECT DISTINCT t.symbol 
+            SELECT DISTINCT t.symbol, COALESCE(s.company_name, '') AS company_name, COALESCE(s.isin, '') AS isin
             FROM technical_snapshot t
             JOIN symbols s ON t.symbol = s.symbol
             WHERE t.avg_turnover_20d_cr >= 1.0 AND s.is_active = 1;
         """)
     elif u == "ALL_NSE_PLUS_SME":
-        cursor.execute("SELECT DISTINCT symbol FROM symbols WHERE is_active = 1;")
+        cursor.execute("SELECT DISTINCT symbol, COALESCE(company_name, '') AS company_name, COALESCE(isin, '') AS isin FROM symbols WHERE is_active = 1;")
     else:  # ALL_NSE_EQ (default)
-        cursor.execute("SELECT DISTINCT symbol FROM symbols WHERE segment = 'MAINBOARD' AND is_active = 1;")
+        cursor.execute("SELECT DISTINCT symbol, COALESCE(company_name, '') AS company_name, COALESCE(isin, '') AS isin FROM symbols WHERE segment = 'MAINBOARD' AND is_active = 1;")
     
     rows = cursor.fetchall()
     seen = set()
@@ -938,12 +985,21 @@ def get_universe_symbols(conn: sqlite3.Connection, universe_type: str = "ALL_NSE
         if not raw:
             continue
         clean = str(raw).replace(".NS", "").replace(".BO", "").strip().upper()
-        if clean and clean not in seen:
-            seen.add(clean)
-            syms.append(clean)
+        if not clean or clean in seen:
+            continue
+        if is_etf_or_fund(clean, r["company_name"], r["isin"]):
+            continue
+        seen.add(clean)
+        syms.append(clean)
     if not syms and u == "NIFTY_500":
-        cursor.execute("SELECT DISTINCT symbol FROM symbols WHERE is_active = 1 LIMIT 500;")
-        syms = [str(r["symbol"]).replace(".NS", "").replace(".BO", "").strip().upper() for r in cursor.fetchall() if r["symbol"]]
+        cursor.execute("SELECT DISTINCT symbol, COALESCE(company_name, '') AS company_name, COALESCE(isin, '') AS isin FROM symbols WHERE is_active = 1 LIMIT 600;")
+        for r in cursor.fetchall():
+            if r["symbol"]:
+                clean = str(r["symbol"]).replace(".NS", "").replace(".BO", "").strip().upper()
+                if clean and not is_etf_or_fund(clean, r["company_name"], r["isin"]):
+                    syms.append(clean)
+                    if len(syms) >= 500:
+                        break
     return syms
 
 
