@@ -1,0 +1,6 @@
+{
+  "name": "Indian Stock Terminal (Screener)",
+  "description": "Indian Stock Terminal & Screener with live NSE/BSE quotes, Stage 2 technical charts, indices tracker, breadth scanners, Atlas analytics, RSI relative strength, watchlists, portfolios, results, filings, deals, and Idea Convergence.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
