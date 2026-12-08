@@ -18,6 +18,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
+import network_trust
+network_trust.configure_corporate_network()
 import yfinance as yf
 import system_service
 import user_prefs
@@ -246,6 +248,11 @@ def _startup_warmup_worker():
             "results:recent:5000",
             lambda: get_recent_results_widgets(limit=5000, force_refresh=False),
         )
+        # Pre-warm multi-timeframe return leaderboards into RAM + disk cache
+        try:
+            overview_visuals_service.get_multi_timeframe_return_leaderboards(force_refresh=False)
+        except Exception:
+            pass
 
         # 3. Build overview snapshot if no persisted disk snapshot existed yet
         if not restored:
@@ -1420,65 +1427,121 @@ def _build_overview_summary(force_refresh: bool = False):
         f_flows = pool.submit(_safe_call, breadth_service.get_institutional_flows, default={})
         f_results = pool.submit(_safe_call, get_recent_results_widgets, limit=6, default=[])
 
-        wl_comp = _get_res(f_wl, 6.0, {})
-        movers = _get_res(f_movers, 6.0, {})
-        all_indices = _get_res(f_indices, 6.0, [])
-        port_comp = _get_res(f_port, 5.0, {})
+        wl_comp = _get_res(f_wl, 8.0, {})
+        movers = _get_res(f_movers, 8.0, {})
+        all_indices = _get_res(f_indices, 15.0, [])
+        port_comp = _get_res(f_port, 8.0, {})
         rsi_data = _get_res(f_rsi, 12.0, {})
         b_summary = _get_res(f_breadth, 12.0, {})
-        return_lead = _get_res(f_lead, 6.0, {})
-        sector_30d_hist = _get_res(f_sec30, 5.0, {})
+        return_lead = _get_res(f_lead, 15.0, {})
+        sector_30d_hist = _get_res(f_sec30, 8.0, {})
         atlas_data = _get_res(f_atlas, 12.0, {})
-        deals_raw = _get_res(f_deals, 3.5, [])
-        filings_raw = _get_res(f_filings, 3.5, [])
-        index_breadths = _get_res(f_idx_br, 3.5, {})
-        inst_flows = _get_res(f_flows, 3.5, {})
-        recent_results = _get_res(f_results, 3.5, [])
+        deals_raw = _get_res(f_deals, 5.0, [])
+        filings_raw = _get_res(f_filings, 5.0, [])
+        index_breadths = _get_res(f_idx_br, 5.0, {})
+        inst_flows = _get_res(f_flows, 5.0, {})
+        recent_results = _get_res(f_results, 10.0, [])
     finally:
         pool.shutdown(wait=False)
+
+    # Preserve last known good non-empty sub-payloads on transient timeout
+    prev_ov = _OVERVIEW_SUMMARY_CACHE.get("data") or {}
+    if (not return_lead or not return_lead.get("yearly")) and isinstance(prev_ov.get("returnLeaderboards"), dict) and prev_ov["returnLeaderboards"].get("yearly"):
+        return_lead = prev_ov["returnLeaderboards"]
+    if not recent_results and prev_ov.get("recentResults"):
+        recent_results = prev_ov["recentResults"]
 
     watchlists = wl_comp.get("watchlists", [])
     breadth = wl_comp.get("marketBreadth", {})
     top_gainers_vis = movers.get("gainers", [])
     top_losers_vis = movers.get("losers", [])
 
-    wl_gainers = wl_comp.get("topGainers") or []
-    wl_losers = wl_comp.get("topLosers") or []
+    # Market Outperformers: strictly aggregate Watchlists + Portfolios combined (never leak random market movers!)
+    combined_items_by_sym: Dict[str, Dict[str, Any]] = {}
 
-    top_gainers = wl_gainers[:8] if wl_gainers else [
-        {
-            "symbol": q["symbol"],
-            "cleanSymbol": q["symbol"],
-            "rawSymbol": q.get("rawSymbol") or q["symbol"],
-            "name": q["name"],
-            "cmp": q["cmp"],
-            "dayChange": q.get("dayChange") or q.get("change") or 0.0,
-            "dayPct": q.get("dayPct") or q.get("pct_change") or 0.0,
-            "weekPct": None,
-            "volume": q["volume"],
-            "sector": q["sector"],
-            "sparklines": {},
-            "sparkline": []
-        }
-        for q in top_gainers_vis[:5]
-    ]
-    top_losers = wl_losers[:8] if wl_losers else [
-        {
-            "symbol": q["symbol"],
-            "cleanSymbol": q["symbol"],
-            "rawSymbol": q.get("rawSymbol") or q["symbol"],
-            "name": q["name"],
-            "cmp": q["cmp"],
-            "dayChange": q.get("dayChange") or q.get("change") or 0.0,
-            "dayPct": q.get("dayPct") or q.get("pct_change") or 0.0,
-            "weekPct": None,
-            "volume": q["volume"],
-            "sector": q["sector"],
-            "sparklines": {},
-            "sparkline": []
-        }
-        for q in top_losers_vis[:5]
-    ]
+    def _register_holding_mover(raw_item: Dict[str, Any]):
+        if not isinstance(raw_item, dict):
+            return
+        sym_raw = raw_item.get("symbol") or raw_item.get("cleanSymbol") or raw_item.get("rawSymbol") or ""
+        clean_s = str(sym_raw).replace(".NS", "").replace(".BO", "").strip().upper()
+        if not clean_s:
+            return
+        cmp_v = raw_item.get("cmp") or raw_item.get("currentPrice") or raw_item.get("ltp")
+        day_pct_v = raw_item.get("dayPct")
+        if day_pct_v is None:
+            day_pct_v = raw_item.get("day_pct")
+        if day_pct_v is None:
+            day_pct_v = raw_item.get("changePct")
+        if day_pct_v is None:
+            day_pct_v = raw_item.get("pct_change")
+        day_chg_v = raw_item.get("dayChange")
+        if day_chg_v is None:
+            day_chg_v = raw_item.get("day_change")
+        if day_chg_v is None:
+            day_chg_v = raw_item.get("change")
+
+        if cmp_v is None or float(cmp_v or 0) <= 0 or day_pct_v is None:
+            try:
+                canon = quote_service.get_canonical_price_info(sym_raw, fetch_network=False) or {}
+                if canon.get("cmp") and float(canon["cmp"]) > 0:
+                    cmp_v = float(canon["cmp"])
+                    day_chg_v = float(canon.get("change") or 0.0)
+                    day_pct_v = float(canon.get("change_pct") or 0.0)
+            except Exception:
+                pass
+
+        if cmp_v is None or float(cmp_v or 0) <= 0:
+            return
+        if clean_s not in combined_items_by_sym:
+            combined_items_by_sym[clean_s] = {
+                "symbol": raw_item.get("symbol") or f"{clean_s}.NS",
+                "cleanSymbol": clean_s,
+                "rawSymbol": raw_item.get("rawSymbol") or raw_item.get("symbol") or f"{clean_s}.NS",
+                "name": raw_item.get("name") or raw_item.get("company_name") or clean_s,
+                "cmp": round(float(cmp_v), 2),
+                "dayChange": round(float(day_chg_v or 0.0), 2),
+                "dayPct": round(float(day_pct_v or 0.0), 2),
+                "weekPct": raw_item.get("weekPct"),
+                "volume": raw_item.get("volume"),
+                "sector": raw_item.get("sector") or "-",
+                "sparklines": raw_item.get("sparklines") or {},
+                "sparkline": raw_item.get("sparkline") or [],
+            }
+
+    # 1) Add all stocks from watchlists comparison + raw watchlists
+    for item in (wl_comp.get("topGainers") or []) + (wl_comp.get("topLosers") or []):
+        _register_holding_mover(item)
+    for wl_obj in (watchlists or []):
+        for st in (wl_obj.get("stocks") or []):
+            if isinstance(st, dict):
+                _register_holding_mover(st)
+    try:
+        for wl_raw in (watchlist_service.load_watchlists() or []):
+            for s_sym in (wl_raw.get("symbols") or []):
+                clean_s = str(s_sym).replace(".NS", "").replace(".BO", "").strip().upper()
+                if clean_s and clean_s not in combined_items_by_sym:
+                    _register_holding_mover({"symbol": s_sym, "cleanSymbol": clean_s})
+    except Exception:
+        pass
+
+    # 2) Add all holdings from portfolios comparison + raw portfolios
+    for p_obj in (port_comp.get("portfolios") or []):
+        for h in (p_obj.get("holdings") or p_obj.get("stocks") or []):
+            if isinstance(h, dict):
+                _register_holding_mover(h)
+    try:
+        for p_raw in (portfolio_service.load_portfolios() or []):
+            for h in (p_raw.get("holdings") or []):
+                if isinstance(h, dict) and h.get("symbol"):
+                    clean_s = str(h["symbol"]).replace(".NS", "").replace(".BO", "").strip().upper()
+                    if clean_s and clean_s not in combined_items_by_sym:
+                        _register_holding_mover({"symbol": h["symbol"], "cleanSymbol": clean_s, "name": h.get("name") or clean_s})
+    except Exception:
+        pass
+
+    combined_list = list(combined_items_by_sym.values())
+    top_gainers = sorted(combined_list, key=lambda x: float(x.get("dayPct") or 0.0), reverse=True)[:8]
+    top_losers = sorted(combined_list, key=lambda x: float(x.get("dayPct") or 0.0))[:8]
 
     # 2. Benchmarks: Nifty 50, Sensex, Bank Nifty, Nifty IT (already fetched in parallel)
     benchmark_keys = ["^NSEI", "^BSESN", "^NSEBANK", "^CNXIT"]
@@ -1494,6 +1557,7 @@ def _build_overview_summary(force_refresh: bool = False):
 
     benchmarks = []
     idx_snap = quote_service.get_index_snapshot()
+    is_mkt_now = quote_service.is_indian_market_open()
     for idx in all_indices:
         if idx.get("symbol") in benchmark_keys or idx.get("name") in ["NIFTY 50", "BSE SENSEX", "NIFTY BANK", "NIFTY IT"]:
             cmp_val = idx.get("cmp")
@@ -1503,16 +1567,14 @@ def _build_overview_summary(force_refresh: bool = False):
             b_sym = idx.get("symbol")
             b_name = idx.get("name") or b_sym
 
-            # Overlay live index snapshot if available
-            snap_lq = idx_snap.get(b_sym) or idx_snap.get(b_name)
-            if snap_lq and snap_lq.get("cmp"):
-                cmp_val = float(snap_lq["cmp"])
-                if snap_lq.get("change") is not None:
-                    chg_val = float(snap_lq["change"])
-                if snap_lq.get("change_pct") is not None:
-                    pct_val = float(snap_lq["change_pct"])
-                if snap_lq.get("prev_close"):
+            # Overlay live NSE/BSE index snapshot ONLY when Indian market is actively open
+            if is_mkt_now:
+                snap_lq = idx_snap.get(b_sym) or idx_snap.get(b_name)
+                if snap_lq and snap_lq.get("cmp") and snap_lq.get("prev_close"):
+                    cmp_val = float(snap_lq["cmp"])
                     prev_close = float(snap_lq["prev_close"])
+                    chg_val = round(cmp_val - prev_close, 2)
+                    pct_val = round((chg_val / prev_close) * 100.0, 2) if prev_close > 0 else 0.0
 
             benchmarks.append({
                 "symbol": b_sym,
@@ -1532,6 +1594,9 @@ def _build_overview_summary(force_refresh: bool = False):
                 "sparklines": idx.get("sparklines", {}),
                 "sparkline": idx.get("sparkline", [])
             })
+
+    if not benchmarks and prev_ov.get("benchmarks"):
+        benchmarks = prev_ov["benchmarks"]
 
     # Sector leaders: strictly authentic sectoral indices with valid CMP (exclude broad benchmarks & zero-priced items)
     sector_indices = [
@@ -1555,6 +1620,8 @@ def _build_overview_summary(force_refresh: bool = False):
         "top": sorted_sectors[:4],
         "bottom": sorted_sectors[-4:][::-1]
     }
+    if not sector_leaders["top"] and isinstance(prev_ov.get("sectorLeaders"), dict) and prev_ov["sectorLeaders"].get("top"):
+        sector_leaders = prev_ov["sectorLeaders"]
 
     # 3. Recent Institutional Deals (already fetched in parallel above)
     try:
@@ -2385,7 +2452,7 @@ async def add_cache_control_header(request, call_next):
             response.headers["Cache-Control"] = "no-cache"
         elif "cache-control" not in response.headers:
             response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
-    elif path in ("/", "/static/index.html", "/static/sw.js"):
+    elif path in ("/", "/static/index.html", "/static/sw.js", "/sw.js"):
         response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"
@@ -2395,6 +2462,35 @@ async def add_cache_control_header(request, call_next):
 # Mount static directory for frontend assets
 os.makedirs(STATIC_DIR, exist_ok=True)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+@app.get("/sw.js")
+def serve_root_service_worker():
+    sw_path = os.path.join(STATIC_DIR, "sw.js")
+    if os.path.exists(sw_path):
+        return FileResponse(
+            sw_path,
+            media_type="application/javascript",
+            headers={
+                "Service-Worker-Allowed": "/",
+                "Cache-Control": "no-cache, no-store, must-revalidate",
+                "Pragma": "no-cache",
+                "Expires": "0",
+            },
+        )
+    return JSONResponse({"error": "Service worker not found"}, status_code=404)
+
+
+@app.get("/manifest.webmanifest")
+def serve_root_manifest():
+    manifest_path = os.path.join(STATIC_DIR, "manifest.webmanifest")
+    if os.path.exists(manifest_path):
+        return FileResponse(
+            manifest_path,
+            media_type="application/manifest+json",
+            headers={"Cache-Control": "no-cache"},
+        )
+    return JSONResponse({"error": "Manifest not found"}, status_code=404)
 
 
 @app.get("/")

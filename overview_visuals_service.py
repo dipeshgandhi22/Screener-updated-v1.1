@@ -484,16 +484,55 @@ def get_top_losers_visuals(live_quotes: List[Dict[str, Any]] = None) -> List[Dic
     return movers.get("losers", [])
 
 
-def get_multi_timeframe_return_leaderboards(top_n: int = 100) -> Dict[str, Any]:
+_RETURN_LEADERBOARDS_CACHE: Dict[str, Any] = {"data": None, "time": 0.0, "version": -1}
+_RETURN_LEADERBOARDS_CACHE_FILE = str(get_data_path("return_leaderboards_cache.json"))
+
+
+def get_multi_timeframe_return_leaderboards(top_n: int = 100, force_refresh: bool = False) -> Dict[str, Any]:
     """
     Returns authentic return leaderboards across 6 timeframes:
     Yearly (1Y), 6-Month (6M), 3-Month (3M), 1-Month (1M), 2-Week (2W), 1-Week (1W).
-    Directly computed from verified daily OHLCV bars in market_cache.db across the 
+    Directly computed from verified daily OHLCV bars in market_cache.db across the
     tracked equity universe, eliminating synthetic multipliers, micro-penny distortions,
-    and unadjusted split anomalies.
+    and unadjusted split anomalies. Uses RAM + disk caching for sub-second Overview loads.
     """
+    now = time.time()
+    try:
+        import quote_service as _qs_lb
+        is_open = _qs_lb.is_indian_market_open()
+        snap_ver = _qs_lb.get_snapshot_version()
+    except Exception:
+        is_open = False
+        snap_ver = 0
+
+    ttl = 300.0 if is_open else 21600.0  # 5m during market hours, 6h off-market
+    cached = _RETURN_LEADERBOARDS_CACHE.get("data")
+    if (
+        not force_refresh
+        and cached
+        and cached.get("yearly")
+        and (now - _RETURN_LEADERBOARDS_CACHE.get("time", 0.0) < ttl)
+        and (not is_open or _RETURN_LEADERBOARDS_CACHE.get("version") == snap_ver)
+    ):
+        return cached
+
+    # Fast disk restore during off-market hours / cold restart
+    if not force_refresh and not is_open and os.path.exists(_RETURN_LEADERBOARDS_CACHE_FILE):
+        try:
+            age = now - os.path.getmtime(_RETURN_LEADERBOARDS_CACHE_FILE)
+            if age < ttl:
+                with open(_RETURN_LEADERBOARDS_CACHE_FILE, "r", encoding="utf-8") as f:
+                    disk_payload = json.load(f)
+                if isinstance(disk_payload, dict) and disk_payload.get("yearly") and disk_payload.get("one_week"):
+                    _RETURN_LEADERBOARDS_CACHE["data"] = disk_payload
+                    _RETURN_LEADERBOARDS_CACHE["time"] = now
+                    _RETURN_LEADERBOARDS_CACHE["version"] = snap_ver
+                    return disk_payload
+        except Exception:
+            pass
+
     candle_time = _get_active_candle_time()
-    
+
     # Load company and sector metadata from terminal.db symbols + atlas cache
     meta_map: Dict[str, Dict[str, Any]] = {}
     try:
@@ -532,64 +571,100 @@ def get_multi_timeframe_return_leaderboards(top_n: int = 100) -> Dict[str, Any]:
     except Exception:
         pass
 
-    # Query daily bars from market_cache.db + backfill any additional symbols from terminal.db adjusted_ohlcv
+    # Single bounded query on daily_bars (last ~430 calendar days covers >260 NSE trading sessions)
     import market_data_engine
     symbol_bars: Dict[str, List[float]] = {}
     try:
         with market_data_engine.get_db_connection() as conn:
             cur = conn.cursor()
-            cur.execute("SELECT symbol, close FROM daily_bars ORDER BY symbol, bar_date ASC")
-            for sym, cl in cur.fetchall():
-                if sym not in symbol_bars:
-                    symbol_bars[sym] = []
-                symbol_bars[sym].append(cl)
+            cur.execute(
+                "SELECT symbol, close FROM daily_bars "
+                "WHERE bar_date >= date('now', '-430 days') AND close IS NOT NULL AND close > 0 "
+                "ORDER BY symbol, bar_date ASC"
+            )
+            append_map = symbol_bars
+            for sym, cl in cur:
+                if not sym or sym[0] == "^" or sym.startswith("INDEX"):
+                    continue
+                lst = append_map.get(sym)
+                if lst is None:
+                    append_map[sym] = [float(cl)]
+                else:
+                    lst.append(float(cl))
     except Exception as e:
         logger.warning(f"Error querying daily_bars for leaderboards: {e}")
 
-    try:
-        import db as _db
-        with _db.get_db_connection() as conn:
-            cur = conn.cursor()
-            cur.execute("SELECT symbol, adj_close FROM adjusted_ohlcv WHERE adj_close IS NOT NULL ORDER BY symbol, trade_date ASC")
-            extra_bars: Dict[str, List[float]] = {}
-            for sym, cl in cur.fetchall():
-                clean_s = str(sym).replace(".NS", "").replace(".BO", "").strip().upper()
-                if clean_s not in symbol_bars:
-                    if clean_s not in extra_bars:
-                        extra_bars[clean_s] = []
-                    extra_bars[clean_s].append(float(cl))
-            symbol_bars.update(extra_bars)
-    except Exception as e:
-        logger.debug(f"adjusted_ohlcv merge note for leaderboards: {e}")
+    # Only fall back to adjusted_ohlcv if daily_bars is empty (avoids redundant 844k-row scan)
+    if not symbol_bars:
+        try:
+            import db as _db
+            with _db.get_db_connection() as conn:
+                cur = conn.cursor()
+                cur.execute(
+                    "SELECT symbol, adj_close FROM adjusted_ohlcv "
+                    "WHERE trade_date >= date('now', '-430 days') AND adj_close IS NOT NULL AND adj_close > 0 "
+                    "ORDER BY symbol, trade_date ASC"
+                )
+                for sym, cl in cur:
+                    clean_s = str(sym).replace(".NS", "").replace(".BO", "").strip().upper()
+                    if not clean_s or clean_s[0] == "^" or clean_s.startswith("INDEX"):
+                        continue
+                    lst = symbol_bars.get(clean_s)
+                    if lst is None:
+                        symbol_bars[clean_s] = [float(cl)]
+                    else:
+                        lst.append(float(cl))
+        except Exception as e:
+            logger.debug(f"adjusted_ohlcv fallback note for leaderboards: {e}")
 
-    def _build_rankings(period_label: str, lookback_bars: int, max_cap_return: float = 800.0) -> List[Dict[str, Any]]:
-        valid = []
-        for sym, closes in symbol_bars.items():
-            if sym.startswith("^") or sym.startswith("INDEX"):
-                continue
-            if not closes or len(closes) <= lookback_bars:
-                continue
-            base = closes[- (lookback_bars + 1)]
-            curr = closes[-1]
-            
-            # Overlay live quote if available
+    # Exclude ETFs / liquid funds / debt bees from equity return leaderboards
+    _EXCLUDED_FRAGMENTS = ("BEES", "ETF", "LIQUID", "GILT", "GOLD", "SILVER", "NIFTY", "SENSEX", "MID150", "BHARAT22", "CPSE", "SDL")
+
+    def _is_equity_sym(s: str, name: str) -> bool:
+        su = s.upper()
+        nu = (name or "").upper()
+        for frag in _EXCLUDED_FRAGMENTS:
+            if frag in su:
+                return False
+        if " ETF" in nu or nu.endswith("ETF") or "LIQUID FUND" in nu or "INDEX FUND" in nu or "MUTUAL FUND" in nu:
+            return False
+        return True
+
+    # Pre-resolve live CMP and metadata once per symbol instead of 6x
+    prepared: List[tuple] = []
+    for sym, closes in symbol_bars.items():
+        n_bars = len(closes)
+        if n_bars <= 5:
+            continue
+        m = meta_map.get(sym) or {}
+        name = m.get("name") or sym
+        if not _is_equity_sym(sym, name):
+            continue
+        curr = closes[-1]
+        if is_open:
             lq = live_quotes.get(sym) or live_quotes.get(f"{sym}.NS")
             if lq and lq.get("cmp") and float(lq["cmp"]) > 0:
                 curr = float(lq["cmp"])
-            
-            # Exclude micro-pennies (< 10 INR) and non-traded
-            if curr < 10.0 or base <= 0:
+        if curr < 10.0:
+            continue
+        prepared.append((sym, name, m.get("sector") or "-", curr, closes, n_bars))
+
+    def _build_rankings(period_label: str, lookback_bars: int, max_cap_return: float = 800.0) -> List[Dict[str, Any]]:
+        valid = []
+        idx_offset = lookback_bars + 1
+        for sym, name, sector, curr, closes, n_bars in prepared:
+            if n_bars < idx_offset:
                 continue
-                
+            base = closes[-idx_offset]
+            if base <= 0:
+                continue
             ret = ((curr - base) / base) * 100.0
-            # Guard against split distortions
             if -85.0 <= ret <= max_cap_return:
                 ret_f = round(ret, 2)
-                m = meta_map.get(sym, {})
                 valid.append({
                     "symbol": sym,
-                    "name": m.get("name") or sym,
-                    "sector": m.get("sector") or "-",
+                    "name": name,
+                    "sector": sector,
                     "pct_change": ret_f,
                     "return_pct": ret_f,
                     "return_formatted": f"{ret_f:+.2f}%",
@@ -608,8 +683,8 @@ def get_multi_timeframe_return_leaderboards(top_n: int = 100) -> Dict[str, Any]:
     two_week = _build_rankings("2W", 10, max_cap_return=100.0)
     one_week = _build_rankings("1W", 5, max_cap_return=80.0)
 
-    active_cnt = len(symbol_bars)
-    universe_meta = {"badge": str(active_cnt), "label": f"NSE/BSE Tracked Liquid Universe ({active_cnt} Stocks)"}
+    active_cnt = len(prepared)
+    universe_meta = {"badge": str(active_cnt), "label": f"NSE/BSE Tracked Equity Universe ({active_cnt} Stocks)"}
     universes = {
         "yearly": universe_meta,
         "six_month": universe_meta,
@@ -619,7 +694,7 @@ def get_multi_timeframe_return_leaderboards(top_n: int = 100) -> Dict[str, Any]:
         "one_week": universe_meta,
     }
 
-    return {
+    result = {
         "candle_time": candle_time,
         "yearly": yearly,
         "six_month": six_month,
@@ -629,6 +704,18 @@ def get_multi_timeframe_return_leaderboards(top_n: int = 100) -> Dict[str, Any]:
         "one_week": one_week,
         "universes": universes
     }
+
+    if yearly or one_week:
+        _RETURN_LEADERBOARDS_CACHE["data"] = result
+        _RETURN_LEADERBOARDS_CACHE["time"] = now
+        _RETURN_LEADERBOARDS_CACHE["version"] = snap_ver
+        try:
+            with open(_RETURN_LEADERBOARDS_CACHE_FILE, "w", encoding="utf-8") as f:
+                json.dump(result, f)
+        except Exception:
+            pass
+
+    return result
 
 
 _SECTOR_30D_CACHE: Dict[str, Any] = {"data": None, "timestamp": 0.0}

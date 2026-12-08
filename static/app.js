@@ -11695,38 +11695,50 @@ function renderAllOverviewWidgets(data) {
     else resSec.classList.add('hidden');
   }
 
-  renderOverviewBenchmarks(data.benchmarks);
-  renderOverviewMarketPulse(data);
-  renderOverviewBreadth(data.marketBreadth);
+  const _safeRender = (label, fn) => {
+    try {
+      fn();
+    } catch (err) {
+      console.error(`Overview widget render error (${label}):`, err);
+    }
+  };
+
+  _safeRender('benchmarks', () => renderOverviewBenchmarks(data.benchmarks));
+  _safeRender('marketPulse', () => renderOverviewMarketPulse(data));
+  _safeRender('breadth', () => renderOverviewBreadth(data.marketBreadth));
   if (data.sector30dHistory) {
-    renderOverviewSector30dChart(data.sector30dHistory);
+    _safeRender('sector30d', () => renderOverviewSector30dChart(data.sector30dHistory));
   }
   if (data.confluenceLeaders) {
-    renderOverviewConsensusRadar(data.confluenceLeaders);
+    _safeRender('consensusRadar', () => renderOverviewConsensusRadar(data.confluenceLeaders));
   }
   if (data.topGainersVisuals) {
-    renderOverviewVisualGainers(data.topGainersVisuals);
+    _safeRender('visualGainers', () => renderOverviewVisualGainers(data.topGainersVisuals));
   }
   if (data.topLosersVisuals) {
-    renderOverviewVisualLosers(data.topLosersVisuals);
+    _safeRender('visualLosers', () => renderOverviewVisualLosers(data.topLosersVisuals));
   }
   if (data.returnLeaderboards) {
-    renderOverviewReturnLeaderboards(data.returnLeaderboards);
+    _safeRender('returnLeaderboards', () => renderOverviewReturnLeaderboards(data.returnLeaderboards));
   }
   if (data.rsiSummary) {
-    renderOverviewRsiWidget(data.rsiSummary);
+    _safeRender('rsiWidget', () => renderOverviewRsiWidget(data.rsiSummary));
   }
-  renderOverviewPortfolios(data.portfolios || data.watchlists || []);
-  if (state.overviewMoversIndex && state.overviewMoversIndex !== 'watchlists') {
-    handleOverviewMoversIndexChange(state.overviewMoversIndex);
-  } else {
-    renderOverviewMovers(data.topGainers, data.topLosers);
-  }
-  renderOverviewDeals(data.recentDeals);
-  const activeFilings = (state.overviewFilingsTab === 'watchlist') ? (data.watchlistFilings || []) : (data.recentFilings || []);
-  renderOverviewFilings(activeFilings);
-  renderOverviewSectors(data.sectorLeaders);
-  renderOverviewResultsWidgets(data.recentResults || []);
+  _safeRender('portfolios', () => renderOverviewPortfolios(data.portfolios || data.watchlists || []));
+  _safeRender('movers', () => {
+    if (state.overviewMoversIndex && state.overviewMoversIndex !== 'watchlists') {
+      handleOverviewMoversIndexChange(state.overviewMoversIndex);
+    } else {
+      renderOverviewMovers(data.topGainers, data.topLosers);
+    }
+  });
+  _safeRender('deals', () => renderOverviewDeals(data.recentDeals));
+  _safeRender('filings', () => {
+    const activeFilings = (state.overviewFilingsTab === 'watchlist') ? (data.watchlistFilings || []) : (data.recentFilings || []);
+    renderOverviewFilings(activeFilings);
+  });
+  _safeRender('sectors', () => renderOverviewSectors(data.sectorLeaders));
+  _safeRender('results', () => renderOverviewResultsWidgets(data.recentResults || []));
   refreshLucideIcons();
 }
 
@@ -12062,7 +12074,7 @@ async function handleOverviewMoversIndexChange(indexVal) {
   const subtitle = document.getElementById('overviewMoversSubtitle');
 
   if (indexVal === 'watchlists') {
-    if (subtitle) subtitle.textContent = 'Top intraday gainers & laggards across watchlists';
+    if (subtitle) subtitle.textContent = 'Top intraday gainers & laggards across Watchlists & Portfolios';
     if (state.overviewData) {
       renderOverviewMovers(state.overviewData.topGainers, state.overviewData.topLosers);
     }
@@ -12117,7 +12129,17 @@ function renderOverviewMovers(gainers, losers) {
   const list = state.overviewMoversTab === 'gainers' ? (gainers || []) : (losers || []);
 
   if (list.length === 0) {
-    container.innerHTML = `<div class="p-4 text-center text-xs text-slate-400 font-sans">No movers available.</div>`;
+    const isPersonalScope = !state.overviewMoversIndex || state.overviewMoversIndex === 'watchlists';
+    container.innerHTML = isPersonalScope
+      ? `
+        <div class="py-10 px-4 text-center space-y-2 font-sans">
+          <p class="text-xs font-bold text-slate-600 dark:text-slate-300">No stocks in your Watchlists or Portfolios yet</p>
+          <p class="text-[11px] text-slate-400 dark:text-slate-500 max-w-xs mx-auto leading-relaxed">
+            Add stocks to any Watchlist or Portfolio to track combined outperformers here, or pick a benchmark/sector index from the dropdown above.
+          </p>
+        </div>
+      `
+      : `<div class="p-4 text-center text-xs text-slate-400 font-sans">No movers available for this selection.</div>`;
     return;
   }
 
@@ -14071,22 +14093,28 @@ function renderOverviewFilings(filings) {
 
 function renderOverviewSectors(sectorLeaders) {
   const container = document.getElementById('overviewSectorsList');
-  if (!container || !sectorLeaders) return;
+  if (!container) return;
 
-  const topSectors = (sectorLeaders.top || []).slice(0, 3);
-  const bottomSectors = (sectorLeaders.bottom || []).slice(0, 3);
+  const topSectors = (sectorLeaders && Array.isArray(sectorLeaders.top)) ? sectorLeaders.top.slice(0, 3) : [];
+  const bottomSectors = (sectorLeaders && Array.isArray(sectorLeaders.bottom)) ? sectorLeaders.bottom.slice(0, 3) : [];
 
-  const renderSectorPill = (s, isTop) => {
-    const sign = s.day_pct >= 0 ? '+' : '';
-    const badgeClass = s.day_pct >= 0 ? 'text-emerald-600 dark:text-emerald-400 font-bold' : 'text-rose-600 dark:text-rose-400 font-bold';
-    const barClass = s.day_pct >= 0 ? 'bg-emerald-500' : 'bg-rose-500';
-    const absPct = Math.min(100, Math.abs(s.day_pct) * 20);
+  if (topSectors.length === 0 && bottomSectors.length === 0) {
+    container.innerHTML = `<div class="py-6 text-center text-xs text-slate-400">Loading sector momentum...</div>`;
+    return;
+  }
+
+  const renderSectorPill = (s) => {
+    const pct = Number(s?.day_pct ?? 0);
+    const sign = pct >= 0 ? '+' : '';
+    const badgeClass = pct >= 0 ? 'text-emerald-600 dark:text-emerald-400 font-bold' : 'text-rose-600 dark:text-rose-400 font-bold';
+    const barClass = pct >= 0 ? 'bg-emerald-500' : 'bg-rose-500';
+    const absPct = Math.min(100, Math.abs(pct) * 20);
 
     return `
       <div onclick="switchView('indices')" class="space-y-1 p-2 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer">
         <div class="flex items-center justify-between text-xs">
-          <span class="font-bold text-slate-800 dark:text-slate-200">${s.name}</span>
-          <span class="font-mono ${badgeClass}">${sign}${s.day_pct.toFixed(2)}%</span>
+          <span class="font-bold text-slate-800 dark:text-slate-200">${s?.name || '-'}</span>
+          <span class="font-mono tabular-nums ${badgeClass}">${sign}${pct.toFixed(2)}%</span>
         </div>
         <div class="h-1 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
           <div class="h-full ${barClass} rounded-full" style="width: ${absPct}%;"></div>
@@ -14098,11 +14126,11 @@ function renderOverviewSectors(sectorLeaders) {
   container.innerHTML = `
     <div class="space-y-1">
       <div class="text-[9px] font-black uppercase text-emerald-600 dark:text-emerald-400 tracking-wider">Top Leaders</div>
-      ${topSectors.map(s => renderSectorPill(s, true)).join('')}
+      ${topSectors.map(s => renderSectorPill(s)).join('')}
     </div>
     <div class="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1">
       <div class="text-[9px] font-black uppercase text-rose-600 dark:text-rose-400 tracking-wider">Top Laggards</div>
-      ${bottomSectors.map(s => renderSectorPill(s, false)).join('')}
+      ${bottomSectors.map(s => renderSectorPill(s)).join('')}
     </div>
   `;
 }
@@ -15584,21 +15612,20 @@ function initQuarterlyResultsView() {
       filterAndRenderResultsCards();
 
       clearTimeout(searchDebounce);
-      if (term.length >= 2) {
+      if (term.length >= 2 && state.results.scope !== 'watchlist') {
         searchDebounce = setTimeout(async () => {
-          // If no cards match in current in-memory results, fetch instantly from backend
+          // If no cards match in current in-memory results (All Market scope), fetch instantly from backend
           const hasMatch = (state.results.data || []).some(w => {
             const sym = (w.symbol || '').toLowerCase();
             const name = (w.name || '').toLowerCase();
             return sym.includes(term) || name.includes(term);
           });
-          if (!hasMatch) {
+          if (!hasMatch && state.results.scope !== 'watchlist') {
             try {
               const res = await legacyApiFetch(`/api/results/${encodeURIComponent(term.toUpperCase())}`);
               if (res.ok) {
                 const widget = await res.json();
                 if (widget && (widget.symbol || widget.name)) {
-                  // Prepend to results data
                   state.results.data = [widget, ...(state.results.data || [])];
                   filterAndRenderResultsCards();
                 }
@@ -15880,6 +15907,17 @@ function filterAndRenderResultsCards() {
   if (!grid) return;
 
   const { data, scope, search, quarter, studyFilter, sortBy } = state.results;
+  // Keep scope toggle buttons strictly in sync with active state.results.scope
+  const marketBtn = document.getElementById('resultsScopeMarket');
+  const wlBtn = document.getElementById('resultsScopeWatchlist');
+  if (scope === 'watchlist') {
+    if (marketBtn) marketBtn.className = 'px-3 py-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-all';
+    if (wlBtn) wlBtn.className = 'px-3 py-1.5 rounded-lg bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-2xs font-bold transition-all';
+  } else {
+    if (marketBtn) marketBtn.className = 'px-3 py-1.5 rounded-lg bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-2xs font-bold transition-all';
+    if (wlBtn) wlBtn.className = 'px-3 py-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-all';
+  }
+
   let rawList = Array.isArray(data) ? data : [];
 
   // Guarantee strict deduplication on client side: per company symbol and quarter
@@ -16210,9 +16248,20 @@ function filterAndRenderResultsCards() {
   const showingCountEl = document.getElementById('resultsShowingCount');
   const loadMoreBtn = document.getElementById('resultsLoadMoreBtn');
   const loadMoreCont = document.getElementById('resultsLoadMoreContainer');
+  const sentinel = document.getElementById('resultsInfiniteScrollSentinel');
+
+  // CRITICAL: Always synchronize filteredCache & renderedCount BEFORE empty-state return so
+  // IntersectionObserver infinite scroll can NEVER append stale All-Market cards into an empty Watchlist!
+  state.results.filteredCache = finalFiltered;
+  state.results.renderedCount = 0;
 
   // Handle empty results BEFORE interactive matrix/PEAD prompt so empty watchlists never show stale cards or prompts
   if (finalFiltered.length === 0) {
+    if (_resultsObserver) {
+      _resultsObserver.disconnect();
+      _resultsObserver = null;
+    }
+    if (sentinel) sentinel.classList.add('hidden');
     grid.innerHTML = '';
     if (totalCountEl) totalCountEl.textContent = '0';
     if (showingCountEl) showingCountEl.textContent = '0';
@@ -16240,6 +16289,7 @@ function filterAndRenderResultsCards() {
     }
     return;
   }
+  if (sentinel) sentinel.classList.remove('hidden');
 
   // 7b. Interactive Selection Filtering (Quadrant, PEAD Archetype, or Specific Stock)
   const isMatrixOrPeadActive = (state.activeView === 'growthMatrix' || state.activeView === 'pead') && (state.results.chartsVisible || state.results.peadVisible);
@@ -16401,7 +16451,8 @@ function filterAndRenderResultsCards() {
 
 window.loadMoreResultsChunk = function () {
   const finalFiltered = state.results.filteredCache || [];
-  const currentCount = state.results.renderedCount || 16;
+  if (finalFiltered.length === 0) return;
+  const currentCount = state.results.renderedCount || 0;
   if (currentCount >= finalFiltered.length) return;
 
   const nextCount = Math.min(currentCount + 16, finalFiltered.length);
@@ -16588,9 +16639,13 @@ window.getPeadFilteredItems = function () {
   let list = (state.results.data || []).filter(Boolean);
   const { quarter, scope, search, studyFilter } = state.results;
 
-  // 1. Universal Quarter filter across entire PEAD section
-  if (quarter && quarter !== 'all') {
-    list = list.filter(w => w.quarter === quarter);
+  // 1. Universal Quarter filter aligned with Quarterly Results Disclosures
+  if (quarter === 'H1 FY27') {
+    list = list.filter(w => w.is_half_yearly || w.quarter === 'H1 FY27' || w.quarter_label === 'H1 FY27');
+  } else if (quarter === 'Q2 FY27') {
+    list = list.filter(w => (w.quarter === 'Q2 FY27' || w.quarter_label === 'Q2 FY27') && !w.is_half_yearly);
+  } else if (quarter && quarter !== 'all') {
+    list = list.filter(w => w.quarter === quarter || w.quarter_label === quarter);
   }
 
   // 2. Scope filter (All Market vs My Watchlists — strictly isolated)
@@ -18534,24 +18589,11 @@ window.setGrowthMatrixViewMode = function (mode) {
   }
 };
 
-window.setGrowthMatrixShowcaseMode = function (mode) {
-  state.results.growthMatrixShowcaseMode = mode;
-  const btnCards = document.getElementById('growthMatrixShowcase_cards');
-  const btnTable = document.getElementById('growthMatrixShowcase_table');
-  const cardsGrid = document.getElementById('growthMatrixCardsGrid');
+window.setGrowthMatrixShowcaseMode = function () {
+  // Growth Matrix displays Compact Table exclusively
+  state.results.growthMatrixShowcaseMode = 'table';
   const tableView = document.getElementById('growthMatrixTableView');
-
-  if (mode === 'table') {
-    if (btnCards) btnCards.className = 'px-2.5 py-1 rounded-md text-[11px] font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-all cursor-pointer';
-    if (btnTable) btnTable.className = 'px-2.5 py-1 rounded-md text-[11px] font-bold bg-white dark:bg-slate-700 text-blue-700 dark:text-blue-300 shadow-2xs transition-all cursor-pointer';
-    if (cardsGrid) cardsGrid.classList.add('hidden');
-    if (tableView) tableView.classList.remove('hidden');
-  } else {
-    if (btnCards) btnCards.className = 'px-2.5 py-1 rounded-md text-[11px] font-bold bg-white dark:bg-slate-700 text-blue-700 dark:text-blue-300 shadow-2xs transition-all cursor-pointer';
-    if (btnTable) btnTable.className = 'px-2.5 py-1 rounded-md text-[11px] font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-all cursor-pointer';
-    if (cardsGrid) cardsGrid.classList.remove('hidden');
-    if (tableView) tableView.classList.add('hidden');
-  }
+  if (tableView) tableView.classList.remove('hidden');
 };
 
 window.toggleGrowthMatrixHighlight = function () {
@@ -18671,7 +18713,7 @@ function renderGrowthMatrixTable(list) {
   const tbody = document.getElementById('growthMatrixTableBody');
   if (!tbody) return;
 
-  const rows = (list || []).slice(0, 50).map(it => {
+  const rows = (list || []).slice(0, 200).map(it => {
     const h = it.highlights || {};
     const rev = h.revenue?.yoy_pct || '-';
     const pat = h.pat?.yoy_pct || '-';
@@ -18971,8 +19013,13 @@ function renderResultsGrowthChart(resultsList) {
   let list = resultsList;
   if (!list) {
     list = (state.results.data || []).filter(Boolean);
-    if (state.results.quarter && state.results.quarter !== 'all') {
-      list = list.filter(w => w.quarter === state.results.quarter);
+    const q = state.results.quarter;
+    if (q === 'H1 FY27') {
+      list = list.filter(w => w.is_half_yearly || w.quarter === 'H1 FY27' || w.quarter_label === 'H1 FY27');
+    } else if (q === 'Q2 FY27') {
+      list = list.filter(w => (w.quarter === 'Q2 FY27' || w.quarter_label === 'Q2 FY27') && !w.is_half_yearly);
+    } else if (q && q !== 'all') {
+      list = list.filter(w => w.quarter === q || w.quarter_label === q);
     }
     if (state.results.scope === 'watchlist') {
       const wlSyms = getUserWatchlistSymbolSet();
@@ -18993,6 +19040,12 @@ function renderResultsGrowthChart(resultsList) {
       const bar = document.getElementById(`scoreBarTier-${k}`);
       if (bar) bar.style.width = '0%';
     });
+    const matrixCount = document.getElementById('growthMatrixStocksCountBadge');
+    if (matrixCount) matrixCount.textContent = '0 Stocks';
+    renderGrowthMatrix2x2([]);
+    renderGrowthMatrixTable([]);
+    renderGrowthMatrixFactorMatrix([]);
+    updateGrowthMatrixCohortTelemetry([]);
     if (state.results.scatterChartInstance) {
       try { state.results.scatterChartInstance.destroy(); } catch (e) {}
       state.results.scatterChartInstance = null;
@@ -19496,10 +19549,12 @@ function renderResultsGrowthChart(resultsList) {
     });
   }
 
-  // Render Growth Matrix Constituent Cards strictly in viewGrowthMatrix
-  const matrixGrid = document.getElementById('growthMatrixCardsGrid');
+  // Render Growth Matrix Compact Table & Analytics strictly in viewGrowthMatrix
+  const matrixTableBody = document.getElementById('growthMatrixTableBody');
   const matrixCount = document.getElementById('growthMatrixStocksCountBadge');
-  if (matrixGrid) {
+  const matrixTableView = document.getElementById('growthMatrixTableView');
+  if (matrixTableView) matrixTableView.classList.remove('hidden');
+  if (matrixTableBody || matrixCount) {
     let qtrFiltered = list;
     const qk = state.results.quadrantFilter;
     if (qk && qk !== 'all') {
@@ -19516,7 +19571,6 @@ function renderResultsGrowthChart(resultsList) {
       });
     }
     if (matrixCount) matrixCount.textContent = `${qtrFiltered.length} Stocks`;
-    matrixGrid.innerHTML = qtrFiltered.slice(0, 40).map(w => renderSingleResultWidgetHtml(w)).join('');
 
     renderGrowthMatrix2x2(list);
     renderGrowthMatrixTable(qtrFiltered);
@@ -21686,11 +21740,12 @@ window.sortSectorBreadthTable = function (col) {
 
 window.setSectorFilter = function (filterKey) {
   state.sectorBreadth.filter = filterKey;
-  document.querySelectorAll('.breadth-sector-pill').forEach(pill => {
-    if (pill.getAttribute('data-sector-filter') === filterKey) {
-      pill.className = 'breadth-sector-pill px-2.5 py-1 rounded-lg font-bold text-xs bg-blue-600 text-white shadow-2xs cursor-pointer';
+  document.querySelectorAll('#breadthSectorFilterPills .sec-filter-pill, .breadth-sector-pill').forEach(pill => {
+    const key = pill.getAttribute('data-sector-filter') || (pill.id ? pill.id.replace('secFilt_', '') : '');
+    if (key === filterKey) {
+      pill.className = 'sec-filter-pill px-2.5 py-1 rounded-lg font-bold text-xs bg-blue-600 text-white shadow-2xs cursor-pointer transition-colors';
     } else {
-      pill.className = 'breadth-sector-pill px-2.5 py-1 rounded-lg font-medium text-xs bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer';
+      pill.className = 'sec-filter-pill px-2.5 py-1 rounded-lg font-medium text-xs bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer transition-colors';
     }
   });
   renderSectoralBreadthTable();
@@ -27978,18 +28033,129 @@ function renderCustomIndexesCards(containerEl, indexes, benchmark, kind) {
 }
 
 // ==========================================
-// PROGRESSIVE WEB APP (PWA) SERVICE WORKER
+// PROGRESSIVE WEB APP (PWA) SERVICE WORKER & INSTALL CONTROLLER
 // ==========================================
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/static/sw.js').then((reg) => {
-      console.log('StockScreener Service Worker registered with scope:', reg.scope);
-      // Immediately check for SW updates
-      if (typeof reg.update === 'function') {
-        reg.update();
-      }
-    }).catch((err) => {
-      console.log('StockScreener Service Worker registration failed:', err);
+(function initPwaController() {
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }).then((reg) => {
+        if (typeof reg.update === 'function') {
+          reg.update();
+        }
+      }).catch((err) => {
+        console.warn('Service Worker registration failed:', err);
+      });
     });
+  }
+
+  let deferredInstallPrompt = null;
+  const pwaInstallBtn = document.getElementById('pwaInstallBtn');
+  const pwaInstallBtnLabel = document.getElementById('pwaInstallBtnLabel');
+  const pwaNativeInstallBox = document.getElementById('pwaNativeInstallBox');
+  const pwaModalInstallNowBtn = document.getElementById('pwaModalInstallNowBtn');
+  const installAppModal = document.getElementById('installAppModal');
+  const pwaOfflineBanner = document.getElementById('pwaOfflineBanner');
+
+  const isStandalone = () =>
+    window.matchMedia('(display-mode: standalone)').matches ||
+    window.matchMedia('(display-mode: minimal-ui)').matches ||
+    window.navigator.standalone === true;
+
+  const syncInstallUi = () => {
+    if (!pwaInstallBtn) return;
+    if (isStandalone()) {
+      pwaInstallBtn.classList.add('hidden');
+      pwaNativeInstallBox?.classList.add('hidden');
+      return;
+    }
+    pwaInstallBtn.classList.remove('hidden');
+    if (deferredInstallPrompt) {
+      if (pwaInstallBtnLabel) pwaInstallBtnLabel.textContent = 'Install App';
+      pwaNativeInstallBox?.classList.remove('hidden');
+    } else {
+      pwaNativeInstallBox?.classList.add('hidden');
+    }
+  };
+
+  const triggerNativeInstall = async () => {
+    if (!deferredInstallPrompt) {
+      if (typeof window.openInstallAppModal === 'function') {
+        window.openInstallAppModal();
+      } else {
+        installAppModal?.classList.remove('hidden');
+      }
+      return;
+    }
+    try {
+      deferredInstallPrompt.prompt();
+      const choice = await deferredInstallPrompt.userChoice;
+      if (choice && choice.outcome === 'accepted') {
+        deferredInstallPrompt = null;
+        installAppModal?.classList.add('hidden');
+        syncInstallUi();
+      }
+    } catch (_) {
+      installAppModal?.classList.remove('hidden');
+    }
+  };
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    syncInstallUi();
   });
-}
+
+  window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    installAppModal?.classList.add('hidden');
+    pwaInstallBtn?.classList.add('hidden');
+    if (typeof window.showToast === 'function') {
+      window.showToast('Indian Stock Terminal installed as a standalone app.', 'success', 'App Installed');
+    }
+  });
+
+  pwaInstallBtn?.addEventListener('click', triggerNativeInstall);
+  pwaModalInstallNowBtn?.addEventListener('click', triggerNativeInstall);
+
+  const pwaCopyAppUrlBtn = document.getElementById('pwaCopyAppUrlBtn');
+  const pwaCopyAppUrlLabel = document.getElementById('pwaCopyAppUrlLabel');
+  pwaCopyAppUrlBtn?.addEventListener('click', async () => {
+    const shareUrl = window.location.origin + '/';
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      if (pwaCopyAppUrlLabel) {
+        pwaCopyAppUrlLabel.textContent = 'Copied!';
+        setTimeout(() => { pwaCopyAppUrlLabel.textContent = 'Copy App Link'; }, 2000);
+      }
+      if (typeof window.showToast === 'function') {
+        window.showToast('App link copied — open it in Chrome/Edge on your office laptop and click Install App.', 'success', 'Link Copied');
+      }
+    } catch (_) {
+      if (typeof window.showToast === 'function') {
+        window.showToast(shareUrl, 'info', 'App URL');
+      }
+    }
+  });
+
+  installAppModal?.addEventListener('click', (e) => {
+    if (e.target === installAppModal) {
+      installAppModal.classList.add('hidden');
+    }
+  });
+
+  const updateOfflineState = () => {
+    if (!pwaOfflineBanner) return;
+    if (navigator.onLine === false) {
+      pwaOfflineBanner.classList.remove('hidden');
+    } else {
+      pwaOfflineBanner.classList.add('hidden');
+    }
+  };
+
+  window.addEventListener('online', updateOfflineState);
+  window.addEventListener('offline', updateOfflineState);
+
+  syncInstallUi();
+  updateOfflineState();
+})();
+

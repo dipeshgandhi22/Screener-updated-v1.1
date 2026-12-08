@@ -83,110 +83,217 @@ def _clean_floats(obj: Any) -> Any:
 def _build_breadth_series_from_bars() -> Dict[str, List[Dict[str, Any]]]:
     """
     Computes vectorized 15-day daily and 52-week weekly moving-average breadth series
-    (20/50/200 EMA + A/D + cap segmentation) from market_cache.db daily_bars.
+    (daily 20D/50D/200D EMA + A/D + Large/Mid/Small cap segmentation) from market_cache.db daily_bars.
+    Always computes 20/50/200 EMAs on daily trading bars FIRST, then samples week-ending dates
+    for the 12-month weekly view so the 3 EMA lines remain accurate, distinct, and free of warm-up artifacts.
     """
     out = {"daily_15d": [], "weekly_12m": []}
     try:
+        import os
         import pandas as pd
         with market_data_engine.get_db_connection() as conn:
             df = pd.read_sql_query(
-                "SELECT symbol, bar_date, close FROM daily_bars WHERE close > 0 ORDER BY bar_date ASC",
+                "SELECT symbol, bar_date, close FROM daily_bars WHERE close IS NOT NULL AND close > 0 ORDER BY bar_date ASC",
                 conn
             )
         if df.empty:
             return out
 
-        df = df[~df["symbol"].str.startswith("^", na=False)]
-        df = df[~df["symbol"].str.startswith("INDEX", na=False)]
+        # Exclude indices, ETFs, liquid funds, and debt bees for pure equity market breadth
+        sym_upper = df["symbol"].astype(str).str.upper()
+        exclude_mask = (
+            sym_upper.str.startswith("^", na=False)
+            | sym_upper.str.startswith("INDEX", na=False)
+            | sym_upper.str.contains("BEES|ETF|LIQUID|GILT|GOLD|SILVER|NIFTY|SENSEX|MID150|BHARAT22|CPSE|SDL", regex=True, na=False)
+        )
+        df = df[~exclude_mask]
+        if df.empty:
+            return out
+
         piv = df.pivot_table(index="bar_date", columns="symbol", values="close", aggfunc="last").sort_index()
         if piv.empty or len(piv) < 5:
             return out
         piv.index = pd.to_datetime(piv.index)
+
+        # Drop thin partial-sync/holiday dates that have < 25% of typical daily stock coverage
+        daily_counts = piv.notna().sum(axis=1)
+        med_count = float(daily_counts.median()) if len(daily_counts) > 0 else 0.0
+        if med_count >= 50:
+            piv = piv.loc[daily_counts >= max(25, int(med_count * 0.25))]
+        if len(piv) < 5:
+            return out
+
         piv = piv.ffill(limit=3)
 
-        # Load market cap buckets from terminal.db
-        cap_buckets = {"large_cap": [], "mid_cap": [], "small_cap": []}
+        # Build comprehensive market-cap buckets from terminal.db fundamentals + atlas_quotes_cache.json
+        mcap_map: Dict[str, float] = {}
         try:
             with db.get_db_connection() as conn2:
-                rows = conn2.execute("SELECT symbol, market_cap_cr FROM fundamentals WHERE market_cap_cr IS NOT NULL").fetchall()
-                mcap_map = {str(r[0]).replace(".NS", "").replace(".BO", "").strip().upper(): float(r[1]) for r in rows}
-            for col in piv.columns:
-                clean = str(col).replace(".NS", "").replace(".BO", "").strip().upper()
-                mc = mcap_map.get(clean)
-                if mc is not None:
-                    if mc >= 25000:
-                        cap_buckets["large_cap"].append(col)
-                    elif mc >= 5000:
-                        cap_buckets["mid_cap"].append(col)
-                    else:
-                        cap_buckets["small_cap"].append(col)
+                rows = conn2.execute("SELECT symbol, market_cap_cr FROM fundamentals WHERE market_cap_cr IS NOT NULL AND market_cap_cr > 0").fetchall()
+                for r in rows:
+                    clean_k = str(r[0]).replace(".NS", "").replace(".BO", "").strip().upper()
+                    mcap_map[clean_k] = float(r[1])
         except Exception:
             pass
 
-        def _summarize_frame(close_df, n_tail: int, date_fmt: str) -> List[Dict[str, Any]]:
-            ema20 = close_df.ewm(span=20, adjust=False).mean()
-            ema50 = close_df.ewm(span=50, adjust=False).mean()
-            ema200 = close_df.ewm(span=200, adjust=False).mean()
-            prev_close = close_df.shift(1)
-
-            tail_idx = close_df.index[-min(n_tail, len(close_df)):]
-            items = []
-            for dt in tail_idx:
-                c_row = close_df.loc[dt].dropna()
-                if c_row.empty:
-                    continue
-                syms = c_row.index
-                p20 = round(float((c_row > ema20.loc[dt, syms]).mean() * 100.0), 1)
-                p50 = round(float((c_row > ema50.loc[dt, syms]).mean() * 100.0), 1)
-                p200 = round(float((c_row > ema200.loc[dt, syms]).mean() * 100.0), 1)
-
-                pr = prev_close.loc[dt, syms]
-                diff_pct = ((c_row - pr) / pr * 100.0).dropna()
-                adv = int((diff_pct > 0.05).sum())
-                dec = int((diff_pct < -0.05).sum())
-                unc = int(len(diff_pct) - adv - dec)
-                ratio = round(adv / max(dec, 1), 2)
-                regime = "Broad Bull" if p50 >= 60 else ("Selective Rally" if p50 >= 45 else ("Choppy / Weak" if p50 >= 30 else "Bearish Breadth"))
-
-                mcap_b = {}
-                for b_key, b_cols in cap_buckets.items():
-                    valid_cols = [c for c in b_cols if c in syms]
-                    if not valid_cols:
+        try:
+            atlas_path = get_data_path("atlas_quotes_cache.json")
+            if os.path.exists(atlas_path):
+                with open(atlas_path, "r", encoding="utf-8") as f:
+                    raw_at = json.load(f)
+                for k, v in raw_at.items():
+                    if not isinstance(v, dict):
                         continue
-                    sub_c = c_row[valid_cols]
-                    sub_diff = diff_pct.reindex(valid_cols).dropna()
-                    b_adv = int((sub_diff > 0.05).sum())
-                    b_dec = int((sub_diff < -0.05).sum())
-                    mcap_b[b_key] = {
-                        "pct_above_20": round(float((sub_c > ema20.loc[dt, valid_cols]).mean() * 100.0), 1),
-                        "pct_above_50": round(float((sub_c > ema50.loc[dt, valid_cols]).mean() * 100.0), 1),
-                        "pct_above_200": round(float((sub_c > ema200.loc[dt, valid_cols]).mean() * 100.0), 1),
-                        "advances": b_adv,
-                        "declines": b_dec,
-                        "unchanged": int(len(sub_diff) - b_adv - b_dec),
-                        "ratio": round(b_adv / max(b_dec, 1), 2),
-                    }
+                    clean_k = str(v.get("symbol") or k).replace(".NS", "").replace(".BO", "").strip().upper()
+                    if clean_k not in mcap_map:
+                        mc = v.get("mcap_cr")
+                        if not mc and v.get("market_cap"):
+                            mc = float(v["market_cap"]) / 1e7
+                        if mc and float(mc) > 0:
+                            mcap_map[clean_k] = float(mc)
+        except Exception:
+            pass
 
-                items.append({
-                    "date": dt.strftime(date_fmt),
-                    "full_date": dt.strftime("%Y-%m-%d"),
-                    "is_today": dt == tail_idx[-1],
-                    "pct_above_20": p20,
-                    "pct_above_50": p50,
-                    "pct_above_200": p200,
-                    "advances": adv,
-                    "declines": dec,
-                    "unchanged": unc,
-                    "ratio": ratio,
-                    "regime": regime,
-                    "market_cap_breadth": mcap_b,
-                })
-            return items
+        cap_buckets: Dict[str, List[str]] = {"large_cap": [], "mid_cap": [], "small_cap": []}
+        for col in piv.columns:
+            clean = str(col).replace(".NS", "").replace(".BO", "").strip().upper()
+            mc = mcap_map.get(clean)
+            if mc is not None and mc >= 25000.0:
+                cap_buckets["large_cap"].append(col)
+            elif mc is not None and mc >= 5000.0:
+                cap_buckets["mid_cap"].append(col)
+            else:
+                # All remaining active NSE equities below ₹5,000 Cr (or unrated small/micro caps)
+                cap_buckets["small_cap"].append(col)
 
-        out["daily_15d"] = _summarize_frame(piv, 15, "%d %b")
-        weekly_piv = piv.resample("W-FRI").last().dropna(how="all")
-        if len(weekly_piv) >= 2:
-            out["weekly_12m"] = _summarize_frame(weekly_piv, 52, "%d %b %y")
+        # Compute daily EMAs ONCE on the full daily close matrix with proper warm-up min_periods
+        n_days = len(piv)
+        mp20 = min(15, max(5, n_days // 4))
+        mp50 = min(35, max(10, n_days // 3))
+        mp200 = min(100, max(20, n_days // 2))
+
+        ema20 = piv.ewm(span=20, min_periods=mp20, adjust=False).mean()
+        ema50 = piv.ewm(span=50, min_periods=mp50, adjust=False).mean()
+        ema200 = piv.ewm(span=200, min_periods=mp200, adjust=False).mean()
+
+        def _pct_above(c_row, e_row, cols) -> Optional[float]:
+            c_sub = c_row.reindex(cols)
+            e_sub = e_row.reindex(cols)
+            valid = c_sub.notna() & e_sub.notna()
+            cnt = int(valid.sum())
+            if cnt == 0:
+                return None
+            return round(float((c_sub[valid] > e_sub[valid]).sum() / cnt * 100.0), 1)
+
+        def _build_point(dt, prev_dt, date_fmt: str, is_last: bool) -> Optional[Dict[str, Any]]:
+            c_row = piv.loc[dt].dropna()
+            if c_row.empty:
+                return None
+            syms = c_row.index
+            e20_row = ema20.loc[dt]
+            e50_row = ema50.loc[dt]
+            e200_row = ema200.loc[dt]
+
+            p20 = _pct_above(c_row, e20_row, syms)
+            p50 = _pct_above(c_row, e50_row, syms)
+            p200 = _pct_above(c_row, e200_row, syms)
+            if p20 is None:
+                return None
+            if p50 is None:
+                p50 = p20
+            if p200 is None:
+                p200 = p50
+
+            if prev_dt is not None:
+                pr = piv.loc[prev_dt].reindex(syms)
+                diff_pct = ((c_row - pr) / pr * 100.0).dropna()
+            else:
+                diff_pct = pd.Series(dtype=float)
+
+            adv = int((diff_pct > 0.05).sum())
+            dec = int((diff_pct < -0.05).sum())
+            unc = int(len(diff_pct) - adv - dec)
+            ratio = round(adv / max(dec, 1), 2)
+            regime = (
+                "Broad Bull" if p50 >= 60 else
+                ("Selective Rally" if p50 >= 45 else
+                ("Choppy / Weak" if p50 >= 30 else "Bearish Breadth"))
+            )
+
+            mcap_b: Dict[str, Any] = {}
+            sym_set = set(syms)
+            for b_key, b_cols in cap_buckets.items():
+                valid_cols = [c for c in b_cols if c in sym_set]
+                if not valid_cols:
+                    continue
+                bp20 = _pct_above(c_row, e20_row, valid_cols)
+                bp50 = _pct_above(c_row, e50_row, valid_cols)
+                bp200 = _pct_above(c_row, e200_row, valid_cols)
+                sub_diff = diff_pct.reindex(valid_cols).dropna()
+                b_adv = int((sub_diff > 0.05).sum())
+                b_dec = int((sub_diff < -0.05).sum())
+                mcap_b[b_key] = {
+                    "pct_above_20": bp20 if bp20 is not None else p20,
+                    "pct_above_50": bp50 if bp50 is not None else (bp20 if bp20 is not None else p50),
+                    "pct_above_200": bp200 if bp200 is not None else (bp50 if bp50 is not None else p200),
+                    "advances": b_adv,
+                    "declines": b_dec,
+                    "unchanged": int(len(sub_diff) - b_adv - b_dec),
+                    "ratio": round(b_adv / max(b_dec, 1), 2),
+                    "total": len(valid_cols),
+                }
+
+            return {
+                "date": dt.strftime(date_fmt),
+                "full_date": dt.strftime("%Y-%m-%d"),
+                "is_today": is_last,
+                "is_latest": is_last,
+                "pct_above_20": p20,
+                "pct_above_50": p50,
+                "pct_above_200": p200,
+                "advances": adv,
+                "declines": dec,
+                "unchanged": unc,
+                "ratio": ratio,
+                "regime": regime,
+                "market_cap_breadth": mcap_b,
+            }
+
+        # 1) Daily 15-session series (last 15 valid trading days after warm-up)
+        all_dates = list(piv.index)
+        start_daily_idx = max(1, len(all_dates) - 15)
+        daily_items = []
+        for idx_i in range(start_daily_idx, len(all_dates)):
+            pt = _build_point(
+                all_dates[idx_i],
+                all_dates[idx_i - 1],
+                "%d %b",
+                idx_i == len(all_dates) - 1,
+            )
+            if pt:
+                daily_items.append(pt)
+        out["daily_15d"] = daily_items
+
+        # 2) Weekly 12-month series: pick last actual trading day of each ISO week,
+        # skipping early warm-up rows (first ~20 trading sessions) so 20D/50D/200D EMA curves are clean
+        date_pos = {dt: i for i, dt in enumerate(all_dates)}
+        week_end_series = pd.Series(all_dates, index=all_dates).resample("W-FRI").last().dropna()
+        week_end_dates = [dt for dt in week_end_series.tolist() if date_pos.get(dt, 0) >= min(20, max(1, n_days // 5))]
+        if len(week_end_dates) > 52:
+            week_end_dates = week_end_dates[-52:]
+
+        weekly_items = []
+        for w_i, w_dt in enumerate(week_end_dates):
+            prev_w_dt = week_end_dates[w_i - 1] if w_i > 0 else (all_dates[max(0, date_pos[w_dt] - 5)])
+            pt = _build_point(
+                w_dt,
+                prev_w_dt,
+                "%d %b %y",
+                w_i == len(week_end_dates) - 1,
+            )
+            if pt:
+                weekly_items.append(pt)
+        out["weekly_12m"] = weekly_items
     except Exception as e:
         logger.warning(f"Error building breadth history series: {e}")
     return out
@@ -1789,13 +1896,14 @@ def calculate_market_breadth(universe: str = "ALL_NSE_EQ") -> Dict[str, Any]:
 
 import threading as _b_threading
 _BREADTH_LOCK = _b_threading.Lock()
-_BREADTH_SCHEMA_VERSION = 3
+_BREADTH_SCHEMA_VERSION = 4
 
 
 def clear_breadth_cache():
     """Explicitly clears the in-memory and on-disk market breadth calculation cache."""
-    global _BREADTH_CACHE
+    global _BREADTH_CACHE, _BREADTH_SERIES_CACHE
     _BREADTH_CACHE = {"data": None, "time": 0}
+    _BREADTH_SERIES_CACHE = {"data": None, "time": 0.0}
     try:
         from app_paths import get_data_dir
         for p in get_data_dir().glob("closing_breadth_*.json"):

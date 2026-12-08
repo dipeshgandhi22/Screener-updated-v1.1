@@ -450,7 +450,10 @@ def _adjust_for_corporate_actions(last_price: float, prev_close: float) -> Tuple
 def _extract_quote_from_fast_info(clean_sym: str, yf_ticker: str, fi: Any) -> Dict[str, Any]:
     """Helper to convert yfinance fast_info into a clean quote dictionary with corporate action normalization."""
     last_price = safe_float(getattr(fi, "last_price", None))
-    raw_prev_close = safe_float(getattr(fi, "previous_close", None))
+    # Prefer regular_market_previous_close (true prior session close) over previous_close (often chartPreviousClose)
+    raw_prev_close = safe_float(getattr(fi, "regular_market_previous_close", None))
+    if raw_prev_close is None or raw_prev_close <= 0:
+        raw_prev_close = safe_float(getattr(fi, "previous_close", None))
     day_high = safe_float(getattr(fi, "day_high", None))
     day_low = safe_float(getattr(fi, "day_low", None))
     day_open = safe_float(getattr(fi, "open", None))

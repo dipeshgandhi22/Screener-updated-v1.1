@@ -9,4 +9,11 @@ beautifulsoup4>=4.12.0
 pydantic>=2.0.0
 python-multipart>=0.0.9
 pdfplumber>=0.10.0
-mcp>=1.2.0
+certifi>=2024.0.0
+# Use OS native trust store (Windows Cert Store / macOS Keychain) for corporate proxies (Zscaler/Netskope)
+truststore>=0.9.0; python_version >= "3.10"
+# Optional MCP bridge for AI assistants (requires Python 3.10+; core web terminal works on 3.9+)
+mcp>=1.2.0; python_version >= "3.10"
+
+
+

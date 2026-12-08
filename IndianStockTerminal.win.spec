@@ -64,6 +64,9 @@ hiddenimports = [
     'mcp_server',
     'db',
     'app_paths',
+    'network_trust',
+    'truststore',
+    'certifi',
     'system_service',
     'user_prefs',
     'results_service',
@@ -92,7 +95,7 @@ hiddenimports = [
 
 binaries = []
 
-for pkg in ('curl_cffi', 'yfinance', 'fastapi', 'uvicorn', 'pydantic', 'mcp'):
+for pkg in ('curl_cffi', 'yfinance', 'fastapi', 'uvicorn', 'pydantic', 'mcp', 'truststore', 'certifi'):
     try:
         pkg_datas, pkg_binaries, pkg_hidden = collect_all(pkg)
         datas += pkg_datas
@@ -156,6 +159,7 @@ a_ui.datas = _filter_datas(a_ui.datas)
 a_mcp.datas = _filter_datas(a_mcp.datas)
 
 _APP_ICON = 'static/icon.ico' if os.path.exists('static/icon.ico') else None
+_VERSION_INFO = 'version_info.txt' if os.path.exists('version_info.txt') else None
 
 pyz_ui = PYZ(a_ui.pure)
 exe_ui = EXE(
@@ -175,6 +179,7 @@ exe_ui = EXE(
     codesign_identity=None,
     entitlements_file=None,
     icon=_APP_ICON,
+    version=_VERSION_INFO,
 )
 
 pyz_mcp = PYZ(a_mcp.pure)
@@ -195,6 +200,7 @@ exe_mcp = EXE(
     codesign_identity=None,
     entitlements_file=None,
     icon=_APP_ICON,
+    version=_VERSION_INFO,
 )
 
 coll = COLLECT(

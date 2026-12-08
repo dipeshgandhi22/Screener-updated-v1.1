@@ -1,73 +1,55 @@
 # Indian Stock Terminal — macOS Setup & Run Guide
 
-An institutional-grade, zero-cloud, 100% free open-source Indian Stock Terminal app running locally on your Mac.
+An institutional-grade Indian Stock Terminal running locally on your Mac (Apple Silicon & Intel).
 
 ---
 
-## ⚡ Quick Start (1-Click Run)
+## Quick Start (1-Click Run)
 
-1. Open your Mac Terminal (`Terminal.app` or `iTerm`).
-2. Navigate into the unzipped folder:
+1. Open **Terminal** (`Terminal.app` or `iTerm`).
+2. Navigate into the project folder:
    ```bash
    cd /path/to/indian_stock_terminal_app
    ```
-3. Run the launch script:
+3. Run the universal launcher:
    ```bash
+   chmod +x start_mac.sh
    ./start_mac.sh
    ```
-   *This automatically sets up a clean Python virtual environment, installs dependencies from `requirements.txt`, boots the server on port 8000, and opens your default browser at `http://localhost:8000`.*
+
+**What `start_mac.sh` does automatically:**
+- Detects any installed Python 3.10–3.13 (Homebrew, Python.org, pyenv).
+- If your Mac only has Apple's built-in Python 3.9, it **automatically installs a standalone Python 3.11 inside `.venv` via `uv`** (no Homebrew, no Xcode, and no admin password needed).
+- Automatically replaces any old Python 3.9 `venv` left over from a previous failed install.
+- Installs dependencies from `requirements.txt`, starts the server on `http://127.0.0.1:8000`, and opens your browser.
 
 ---
 
-## 🛠️ Manual Step-by-Step Setup (Alternative)
+## Open on Your iPhone / Android Over Same Wi-Fi
 
-If you prefer to run it manually without the script:
-
-### Step 1: Prerequisites
-Ensure Python 3.10, 3.11, or 3.12 is installed on your Mac:
 ```bash
-python3 --version
+./start_mac.sh --lan
 ```
-*(If Python is not installed, install it via Homebrew: `brew install python` or download from [python.org](https://www.python.org/downloads/mac-osx/))*
+The terminal prints a `Mobile/Wi-Fi: http://<your-mac-ip>:8000` link you can open on your phone browser.
 
-### Step 2: Create and Activate Virtual Environment
-```bash
-python3 -m venv venv
-source venv/bin/activate
-```
+---
 
-### Step 3: Install Required Dependencies
+## Manual Setup (Optional)
+
+If you prefer setting up manually, make sure you use **Python 3.10 or newer** (or note that `mcp` AI assistant integration is automatically skipped on Python 3.9 while the core terminal still installs cleanly):
+
 ```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
 pip install --upgrade pip
 pip install -r requirements.txt
+python run.py
 ```
 
-### Step 4: Start the Terminal Server
-```bash
-python3 run.py
-```
-
-### Step 5: Open in Browser
-Open your browser (Safari, Chrome, Arc, Brave) and go to:
-```
-http://localhost:8000
-```
+For Windows, Linux, Mobile PWA, and Office Laptop installation instructions, see [`INSTALL.md`](./INSTALL.md).
 
 ---
 
-## 📂 Architecture & Data Files Included
+## Stopping the Server
 
-- **SQLite WAL Database (`data/terminal.db`):** Pre-seeded with over 5,000+ listed NSE symbols, index constituents (NIFTY 500, NIFTY 100, Midcap), historical EOD bhavcopies, corporate deals (Bulk & Block deals), quarterly results, and fundamental valuation metrics.
-- **`results_feed.json`:** Consolidated 847 listed earnings disclosures for the current quarter with Quarter vs Half-Yearly (H1) alignment and PEAD scoring.
-- **Frontend (`static/`):** Native ES modules with Tailwind CSS and Lucide icons. Zero Node.js, Webpack, or npm build steps required.
-- **Deterministic Services (`*_service.py`):**
-  - `atlas_service.py`: Market heatmaps, 40W EMA sector distribution, and technical snapshots.
-  - `rsi_service.py`: Relative Strength (RS) Quadrant Radar, 14D RSI Hierarchy, and momentum ribbons.
-  - `results_service.py`: Full quarterly results extraction, institutional PEAD scoring, and half-yearly alignment.
-  - `breadth_service.py`: Advance/decline market breadth, new highs/lows, and sector breadth spreads.
-  - `deals_service.py`: Real-time and historical Bulk/Block deals and insider trading filings.
-
----
-
-## 🛑 Stopping the Server
-Press `Ctrl + C` in the Terminal window to cleanly stop the server.
+Press `Ctrl + C` in the Terminal window (or click **Quit** in the top bar of the web app).

@@ -1,15 +1,36 @@
 {
-  "id": "/stockscreener",
-  "name": "Stock Screener Pro",
-  "short_name": "Screener",
-  "description": "Institutional-grade Indian Stock Market Screener, Corporate Disclosures, Bulk Deals, and TheWrap TA Stage Engine.",
+  "id": "/",
+  "name": "Indian Stock Terminal",
+  "short_name": "IST Terminal",
+  "description": "Indian Stock Market Terminal for NSE & BSE watchlists, market breadth, RSI radar, corporate filings, bulk deals, and earnings analytics.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
   "orientation": "any",
   "background_color": "#0f172a",
   "theme_color": "#0f172a",
   "categories": ["finance", "productivity", "utilities"],
+  "shortcuts": [
+    {
+      "name": "Market Overview",
+      "short_name": "Overview",
+      "url": "/#overview",
+      "icons": [{ "src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Market Breadth",
+      "short_name": "Breadth",
+      "url": "/#breadth",
+      "icons": [{ "src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Quarterly Results",
+      "short_name": "Results",
+      "url": "/#results",
+      "icons": [{ "src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ],
   "icons": [
     {
       "src": "/static/icon-192.png",
@@ -36,4 +57,3 @@
     }
   ]
 }
-

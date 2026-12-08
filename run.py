@@ -20,6 +20,8 @@ from typing import Optional
 import uvicorn
 
 import app_paths
+import network_trust
+network_trust.configure_corporate_network()
 import main
 
 _SERVER_INSTANCE: Optional[uvicorn.Server] = None
@@ -190,17 +192,35 @@ def _shutdown_app() -> None:
     os._exit(0)
 
 
-def _parse_cli_args(argv: list[str]) -> tuple[Optional[int], bool]:
-    """Parse --port and --no-browser from CLI arguments."""
+def _get_lan_ip() -> Optional[str]:
+    """Best-effort detection of this machine's local Wi-Fi/LAN IPv4 address."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            ip = s.getsockname()[0]
+            if ip and not ip.startswith("127."):
+                return ip
+    except Exception:
+        pass
+    return None
+
+
+def _parse_cli_args(argv: list[str]) -> tuple[Optional[int], bool, str]:
+    """Parse --port, --host, --lan, and --no-browser from CLI arguments."""
     port = None
+    host = "127.0.0.1"
     open_browser = "--no-browser" not in argv
+    if "--lan" in argv:
+        host = "0.0.0.0"
     for i, arg in enumerate(argv):
         if arg == "--port" and i + 1 < len(argv):
             try:
                 port = int(argv[i + 1])
             except ValueError:
                 pass
-    return port, open_browser
+        elif arg == "--host" and i + 1 < len(argv):
+            host = argv[i + 1]
+    return port, open_browser, host
 
 
 def _ensure_std_streams() -> None:
@@ -219,7 +239,7 @@ def launch() -> None:
     global _SERVER_INSTANCE, _ACTIVE_LOCK_PATH
     _ensure_std_streams()
 
-    port, open_browser = _parse_cli_args(sys.argv[1:])
+    port, open_browser, host = _parse_cli_args(sys.argv[1:])
     if port is None:
         port = find_available_port(8000)
 
@@ -232,17 +252,24 @@ def launch() -> None:
     atexit.register(release_lock, lock_path)
     main.register_shutdown_callback(_shutdown_app)
 
+    lan_ip = _get_lan_ip() if host == "0.0.0.0" else None
+
     print("=" * 65)
     print("  INDIAN STOCK TERMINAL")
     print("  Tailored for Indian Equities (NSE & BSE)")
-    print(f"  Starting web server on: http://127.0.0.1:{port}")
+    print(f"  Desktop URL : http://127.0.0.1:{port}")
+    if host == "0.0.0.0":
+        if lan_ip:
+            print(f"  Mobile/Wi-Fi: http://{lan_ip}:{port}")
+        else:
+            print(f"  LAN Binding : http://0.0.0.0:{port}")
     print("=" * 65)
     print("Press Ctrl+C to stop the server.\n")
 
     if open_browser:
         threading.Thread(target=_auto_open_browser, args=(port,), daemon=True).start()
 
-    config = uvicorn.Config(main.app, host="127.0.0.1", port=port, log_level="info")
+    config = uvicorn.Config(main.app, host=host, port=port, log_level="info")
     _SERVER_INSTANCE = uvicorn.Server(config)
     try:
         _SERVER_INSTANCE.run()

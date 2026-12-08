@@ -549,6 +549,30 @@ def get_index_aggregate_valuation(index_sym: str) -> Dict[str, Any]:
     except Exception:
         pass
 
+    # Secondary fallback from atlas_quotes_cache.json for constituents missing from fundamentals table
+    atlas_fund_map: Dict[str, Dict[str, Any]] = {}
+    try:
+        atlas_path = get_data_path("atlas_quotes_cache.json")
+        if atlas_path.exists():
+            with open(atlas_path, "r", encoding="utf-8") as f:
+                raw_at = json.load(f)
+            for k, v in raw_at.items():
+                if not isinstance(v, dict):
+                    continue
+                s_key = str(v.get("symbol") or k).replace(".NS", "").replace(".BO", "").strip().upper()
+                mc = v.get("mcap_cr")
+                if not mc and v.get("market_cap"):
+                    mc = float(v["market_cap"]) / 1e7
+                if s_key and (mc or v.get("pe")):
+                    atlas_fund_map[s_key] = {
+                        "mcap_cr": mc,
+                        "pe": v.get("pe"),
+                        "pb": v.get("pb"),
+                        "roe": v.get("roe"),
+                    }
+    except Exception:
+        pass
+
     total_mcap = 0.0
     pe_inv_sum = 0.0
     pb_inv_sum = 0.0
@@ -560,17 +584,18 @@ def get_index_aggregate_valuation(index_sym: str) -> Dict[str, Any]:
         sym = c["symbol"]
         clean_s = sym.replace(".NS", "").replace(".BO", "").strip().upper()
         db_rec = db_fund_map.get(clean_s) or {}
+        at_rec = atlas_fund_map.get(clean_s) or {}
         file_rec = val_cache.get(sym) or val_cache.get(f"{clean_s}.NS") or val_cache.get(f"{clean_s}.BO") or val_cache.get(clean_s) or {}
-        m_val = db_rec.get("mcap_cr") or file_rec.get("mcap_cr")
+        m_val = db_rec.get("mcap_cr") or at_rec.get("mcap_cr") or file_rec.get("mcap_cr")
         if m_val and float(m_val) > 0:
             m = float(m_val)
             total_mcap += m
-            p_val = db_rec.get("pe") or file_rec.get("pe")
-            if p_val and float(p_val) > 0:
+            p_val = db_rec.get("pe") or at_rec.get("pe") or file_rec.get("pe")
+            if p_val and 0 < float(p_val) < 500:
                 pe_inv_sum += m / float(p_val)
                 valid_pe_count += 1
-            pb_val = db_rec.get("pb") or file_rec.get("pb")
-            if pb_val and float(pb_val) > 0:
+            pb_val = db_rec.get("pb") or at_rec.get("pb") or file_rec.get("pb")
+            if pb_val and 0 < float(pb_val) < 100:
                 pb_inv_sum += m / float(pb_val)
                 valid_pb_count += 1
             roe_val = db_rec.get("roe") if db_rec.get("roe") is not None else file_rec.get("roe")
@@ -853,15 +878,15 @@ def _build_constituent_index_closes(index_sym: str, anchor_cmp: Optional[float] 
 
 def get_index_history_and_quote(index_sym: str, yf_series=None) -> Dict[str, Any]:
     """
-    Returns complete, authentic quote & historical series for any index:
-    - Current points (CMP), day change pts, day change %
+    Returns complete, mathematically consistent quote & historical series for any index:
+    - Current points (CMP), day change pts, day change % derived from a single canonical series
     - 1-Week, 1-Month, 6-Month, and 1-Year percentage changes
     - 52-Week High & Low
     - 1M, 3M, 6M, 12M sampled sparklines (15 points each)
     """
-    closes = []
+    closes: List[float] = []
     if yf_series is not None and len(yf_series) >= 2:
-        closes = [float(x) for x in yf_series if x is not None]
+        closes = [float(x) for x in yf_series if x is not None and not pd.isna(x) and float(x) > 0]
 
     if len(closes) < 5:
         db_closes = _get_db_bars_for_symbol(index_sym)
@@ -873,71 +898,89 @@ def get_index_history_and_quote(index_sym: str, yf_series=None) -> Dict[str, Any
     week_pct, month_pct, six_month_pct, year_pct = 0.0, 0.0, 0.0, 0.0
     high_52w, low_52w = 0.0, 0.0
 
-    # Live quote overlay from quote_service if available (replace today's bar if already present, never shift lookback indices)
+    # Check live market status & authoritative NSE/BSE index snapshot
+    is_mkt_open = False
+    snap_cmp = None
+    snap_prev = None
     live_cmp_anchor = None
     try:
         import quote_service
-        lq = quote_service.get_live_quote(index_sym)
-        if lq and lq.get("cmp"):
-            live_cmp_anchor = float(lq["cmp"])
-            if closes:
-                if yf_series is not None:
-                    closes[-1] = live_cmp_anchor
-                elif abs(live_cmp_anchor - closes[-1]) > 0.0001:
-                    closes[-1] = live_cmp_anchor
-            else:
-                closes = [live_cmp_anchor]
-            if lq.get("change") is not None:
-                day_chg = float(lq["change"])
-            if lq.get("change_pct") is not None:
-                day_pct = float(lq["change_pct"])
+        is_mkt_open = quote_service.is_indian_market_open()
+        idx_snap = quote_service.get_index_snapshot() or {}
+        cfg = next((c for c in ALL_INDICES_CONFIG if c.get("symbol") == index_sym), None)
+        snap = idx_snap.get(index_sym) or (idx_snap.get(cfg["name"]) if cfg else None)
+        if snap and snap.get("cmp") and float(snap["cmp"]) > 0:
+            snap_cmp = float(snap["cmp"])
+            if snap.get("prev_close") and float(snap["prev_close"]) > 0:
+                snap_prev = float(snap["prev_close"])
+            live_cmp_anchor = snap_cmp
+
+        # Only fetch Yahoo fast_info live quote if market is open OR we have < 2 historical closes
+        if is_mkt_open or len(closes) < 2:
+            lq = quote_service.get_live_quote(index_sym)
+            if lq and lq.get("cmp") and float(lq["cmp"]) > 0:
+                if live_cmp_anchor is None:
+                    live_cmp_anchor = float(lq["cmp"])
     except Exception:
         pass
 
     # If Yahoo/DB had < 10 historical bars (e.g. BSE sectoral indices & NIFTY Midcap 100),
-    # reconstruct the historical curve from actual constituent daily bars anchored to live CMP
+    # reconstruct the historical trajectory from verified constituent daily bars anchored to real CMP
     if len(closes) < 10:
         anchor = live_cmp_anchor or (closes[-1] if closes else None)
         reconstructed = _build_constituent_index_closes(index_sym, anchor_cmp=anchor)
         if len(reconstructed) >= 5:
             closes = reconstructed
+        elif anchor and not closes:
+            closes = [anchor]
+
+    # During live market hours, overlay the real-time index CMP onto the latest session bar
+    if is_mkt_open and live_cmp_anchor and closes:
+        closes = list(closes)
+        closes[-1] = live_cmp_anchor
 
     if closes:
         cmp_val = float(closes[-1])
-        if len(closes) >= 2:
+        # Always compute day_change & day_pct from the same canonical closing series (prev = closes[-2])
+        # so CMP, Day Chg, Day %, 1W/1M/6M/1Y, and sparklines are 100% consistent with zero sign flips
+        if is_mkt_open and snap_cmp and snap_prev and snap_prev > 0:
+            cmp_val = snap_cmp
+            day_chg = round(cmp_val - snap_prev, 2)
+            day_pct = round((day_chg / snap_prev) * 100.0, 2)
+        elif len(closes) >= 2:
             prev = float(closes[-2])
-            if day_chg == 0.0 and day_pct == 0.0:
+            if prev > 0:
                 day_chg = round(cmp_val - prev, 2)
-                day_pct = round((day_chg / prev) * 100, 2) if prev else 0.0
+                day_pct = round((day_chg / prev) * 100.0, 2)
 
-        # 1W: 5-6 bars ago
+        # 1W: 5 trading sessions ago
         if len(closes) >= 6:
             w_past = float(closes[-6])
-            week_pct = round(((cmp_val - w_past) / w_past) * 100, 2) if w_past else 0.0
+            week_pct = round(((cmp_val - w_past) / w_past) * 100.0, 2) if w_past > 0 else 0.0
         elif len(closes) >= 2:
             w_past = float(closes[0])
-            week_pct = round(((cmp_val - w_past) / w_past) * 100, 2) if w_past else 0.0
+            week_pct = round(((cmp_val - w_past) / w_past) * 100.0, 2) if w_past > 0 else 0.0
 
-        # 1M: 21-22 bars ago
+        # 1M: 21 trading sessions ago
         if len(closes) >= 22:
             m_past = float(closes[-22])
-            month_pct = round(((cmp_val - m_past) / m_past) * 100, 2) if m_past else 0.0
+            month_pct = round(((cmp_val - m_past) / m_past) * 100.0, 2) if m_past > 0 else 0.0
         elif len(closes) >= 2:
             m_past = float(closes[0])
-            month_pct = round(((cmp_val - m_past) / m_past) * 100, 2) if m_past else 0.0
+            month_pct = round(((cmp_val - m_past) / m_past) * 100.0, 2) if m_past > 0 else 0.0
 
-        # 6M: ~126 bars ago
+        # 6M: ~126 trading sessions ago
         if len(closes) >= 126:
             sm_past = float(closes[-126])
-            six_month_pct = round(((cmp_val - sm_past) / sm_past) * 100, 2) if sm_past else 0.0
+            six_month_pct = round(((cmp_val - sm_past) / sm_past) * 100.0, 2) if sm_past > 0 else 0.0
         elif len(closes) >= 2:
             sm_past = float(closes[0])
-            six_month_pct = round(((cmp_val - sm_past) / sm_past) * 100, 2) if sm_past else 0.0
+            six_month_pct = round(((cmp_val - sm_past) / sm_past) * 100.0, 2) if sm_past > 0 else 0.0
 
-        # 1Y: ~245-252 bars ago
+        # 1Y: ~245-252 trading sessions ago
         idx_1y = max(0, len(closes) - 245)
         y_past = float(closes[idx_1y])
-        year_pct = round(((cmp_val - y_past) / y_past) * 100, 2) if y_past else 0.0
+        year_pct = round(((cmp_val - y_past) / y_past) * 100.0, 2) if y_past > 0 else 0.0
 
         sub = closes[-min(252, len(closes)):]
         high_52w = round(max(sub), 2)

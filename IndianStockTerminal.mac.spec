@@ -73,6 +73,9 @@ hiddenimports = [
     'mcp_server',
     'db',
     'app_paths',
+    'network_trust',
+    'truststore',
+    'certifi',
     'system_service',
     'user_prefs',
     'results_service',
@@ -101,7 +104,7 @@ hiddenimports = [
 
 binaries = []
 
-for pkg in ('curl_cffi', 'yfinance', 'fastapi', 'uvicorn', 'pydantic', 'mcp'):
+for pkg in ('curl_cffi', 'yfinance', 'fastapi', 'uvicorn', 'pydantic', 'mcp', 'truststore', 'certifi'):
     try:
         pkg_datas, pkg_binaries, pkg_hidden = collect_all(pkg)
         datas += pkg_datas
@@ -161,19 +164,22 @@ a_mcp = Analysis(
 )
 
 
-def _is_arm64(fpath: str) -> bool:
+TARGET_ARCH = os.environ.get('IST_MAC_ARCH', 'arm64').strip() or 'arm64'
+
+
+def _matches_target_arch(fpath: str) -> bool:
     try:
         if not os.path.exists(fpath):
             return True
         out = subprocess.check_output(['lipo', '-archs', fpath], text=True).strip().split()
-        return 'arm64' in out
+        return TARGET_ARCH in out
     except Exception:
         return True
 
 
-# Enforce Apple Silicon arm64-only binaries and exclude runtime DB/personal files
-a_ui.binaries = [b for b in a_ui.binaries if _is_arm64(b[1])]
-a_mcp.binaries = [b for b in a_mcp.binaries if _is_arm64(b[1])]
+# Enforce target macOS architecture binaries (arm64 or x86_64) and exclude runtime DB/personal files
+a_ui.binaries = [b for b in a_ui.binaries if _matches_target_arch(b[1])]
+a_mcp.binaries = [b for b in a_mcp.binaries if _matches_target_arch(b[1])]
 a_ui.datas = _filter_datas(a_ui.datas)
 a_mcp.datas = _filter_datas(a_mcp.datas)
 
@@ -193,7 +199,7 @@ exe_ui = EXE(
     console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,
-    target_arch='arm64',
+    target_arch=TARGET_ARCH,
     codesign_identity=None,
     entitlements_file=None,
     icon=_APP_ICON,
@@ -213,7 +219,7 @@ exe_mcp = EXE(
     console=True,
     disable_windowed_traceback=False,
     argv_emulation=False,
-    target_arch='arm64',
+    target_arch=TARGET_ARCH,
     codesign_identity=None,
     entitlements_file=None,
 )

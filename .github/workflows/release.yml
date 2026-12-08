@@ -1,4 +1,4 @@
-name: Release Build (macOS arm64 & Windows x86_64)
+name: Release Build (macOS Apple Silicon + Intel & Windows x86_64)
 
 on:
   push:
@@ -16,8 +16,18 @@ permissions:
 
 jobs:
   build-macos:
-    name: Build macOS arm64 (.dmg)
-    runs-on: macos-latest
+    name: Build macOS ${{ matrix.arch_label }} (.dmg + Portable .zip)
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            arch_label: Apple Silicon (arm64)
+            runner: macos-latest
+          - arch: x86_64
+            arch_label: Intel (x86_64)
+            runner: macos-15-intel
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -32,17 +42,23 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pyinstaller
 
-      - name: Build macOS app bundle (arm64)
+      - name: Build macOS app bundle (${{ matrix.arch }})
+        env:
+          IST_MAC_ARCH: ${{ matrix.arch }}
         run: |
           pyinstaller --noconfirm --clean IndianStockTerminal.mac.spec
 
-      - name: Verify executables and arm64 architecture
+      - name: Verify executables and architecture (${{ matrix.arch }})
         run: |
           APP_MACOS_DIR="dist/Indian Stock Terminal.app/Contents/MacOS"
           test -x "$APP_MACOS_DIR/IndianStockTerminal"
           test -x "$APP_MACOS_DIR/IndianStockTerminal-mcp"
-          test "$(lipo -archs "$APP_MACOS_DIR/IndianStockTerminal")" = "arm64"
-          test "$(lipo -archs "$APP_MACOS_DIR/IndianStockTerminal-mcp")" = "arm64"
+          lipo -archs "$APP_MACOS_DIR/IndianStockTerminal" | grep -qw "${{ matrix.arch }}"
+          lipo -archs "$APP_MACOS_DIR/IndianStockTerminal-mcp" | grep -qw "${{ matrix.arch }}"
+
+      - name: Ad-hoc sign app bundle (improves local macOS launch reliability)
+        run: |
+          codesign --force --deep --sign - "dist/Indian Stock Terminal.app"
 
       - name: Package .dmg via hdiutil
         run: |
@@ -53,17 +69,23 @@ jobs:
             -volname "Indian Stock Terminal" \
             -srcfolder dmg_staging \
             -ov -format UDZO \
-            "dist/IndianStockTerminal-macOS-arm64.dmg"
+            "dist/IndianStockTerminal-macOS-${{ matrix.arch }}.dmg"
 
-      - name: Upload macOS DMG artifact
+      - name: Package Portable ZIP (Zero-Admin Office Mac)
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent "dist/Indian Stock Terminal.app" "dist/IndianStockTerminal-macOS-${{ matrix.arch }}-Portable.zip"
+
+      - name: Upload macOS ${{ matrix.arch }} artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: macos-arm64-dmg
-          path: dist/IndianStockTerminal-macOS-arm64.dmg
+          name: macos-${{ matrix.arch }}-artifacts
+          path: |
+            dist/IndianStockTerminal-macOS-${{ matrix.arch }}.dmg
+            dist/IndianStockTerminal-macOS-${{ matrix.arch }}-Portable.zip
           if-no-files-found: error
 
   build-windows:
-    name: Build Windows x86_64 (Setup.exe)
+    name: Build Windows x86_64 (Setup.exe + Portable .zip)
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -79,7 +101,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pyinstaller
 
-      - name: Build Windows executables
+      - name: Build Windows executables (with PE version metadata)
         run: |
           pyinstaller --noconfirm --clean IndianStockTerminal.win.spec
 
@@ -93,7 +115,7 @@ jobs:
             throw "Missing IndianStockTerminal-mcp.exe"
           }
 
-      - name: Compile Inno Setup installer
+      - name: Compile Inno Setup per-user installer (No Admin Required)
         shell: pwsh
         run: |
           $appVersion = (Get-Content VERSION -Raw).Trim()
@@ -112,15 +134,25 @@ jobs:
             throw "Missing dist\IndianStockTerminal-Setup.exe"
           }
 
-      - name: Upload Windows Setup.exe artifact
+      - name: Package Portable ZIP (Zero-Admin Office Windows)
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "dist\IndianStockTerminal" -DestinationPath "dist\IndianStockTerminal-Windows-Portable.zip" -Force
+          if (-not (Test-Path "dist\IndianStockTerminal-Windows-Portable.zip")) {
+            throw "Missing dist\IndianStockTerminal-Windows-Portable.zip"
+          }
+
+      - name: Upload Windows Setup.exe & Portable ZIP artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: windows-setup-exe
-          path: dist/IndianStockTerminal-Setup.exe
+          name: windows-artifacts
+          path: |
+            dist/IndianStockTerminal-Setup.exe
+            dist/IndianStockTerminal-Windows-Portable.zip
           if-no-files-found: error
 
   release:
-    name: Publish GitHub Release
+    name: Publish GitHub Release with SHA-256 Checksums
     needs: [build-macos, build-windows]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
@@ -131,11 +163,32 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Create GitHub Release and upload installers
+      - name: Generate SHA256SUMS.txt for corporate IT & security verification
+        run: |
+          cd release-assets
+          sha256sum IndianStockTerminal-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release and upload installers, portable ZIPs & checksums
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.tag }}
           generate_release_notes: true
+          body: |
+            ## 100% Standalone On-Device Downloads (Zero Server, All Data Stored Locally)
+
+            - **Windows (Office Laptop / Zero-Install):** Download `IndianStockTerminal-Windows-Portable.zip`, unzip anywhere, and double-click `IndianStockTerminal.exe`.
+            - **Windows (Standard Per-User Installer — No Admin Rights):** Download and run `IndianStockTerminal-Setup.exe`.
+            - **macOS (Apple Silicon M1/M2/M3/M4):** Download `IndianStockTerminal-macOS-arm64.dmg` or `IndianStockTerminal-macOS-arm64-Portable.zip`.
+            - **macOS (Intel):** Download `IndianStockTerminal-macOS-x86_64.dmg` or `IndianStockTerminal-macOS-x86_64-Portable.zip`.
+            - **Integrity & IT Verification:** `SHA256SUMS.txt` lists SHA-256 checksums for every release binary.
+
+            *Includes automatic Windows Certificate Store / macOS Keychain TLS trust and OS proxy detection for corporate networks (Zscaler, Netskope, Palo Alto).*
           files: |
             release-assets/IndianStockTerminal-macOS-arm64.dmg
+            release-assets/IndianStockTerminal-macOS-arm64-Portable.zip
+            release-assets/IndianStockTerminal-macOS-x86_64.dmg
+            release-assets/IndianStockTerminal-macOS-x86_64-Portable.zip
             release-assets/IndianStockTerminal-Setup.exe
+            release-assets/IndianStockTerminal-Windows-Portable.zip
+            release-assets/SHA256SUMS.txt

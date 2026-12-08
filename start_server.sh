@@ -20,7 +20,7 @@ if [ ! -x ".venv/bin/uvicorn" ]; then
     curl -LsSf https://astral.sh/uv/install.sh | sh
     export PATH="$HOME/.local/bin:/root/.local/bin:$HOME/.cargo/bin:$PATH"
   fi
-  uv venv .venv --python python3
+  uv venv .venv --python 3.11 || uv venv .venv --python python3
   uv pip install --python .venv/bin/python -r requirements.txt
 fi
 

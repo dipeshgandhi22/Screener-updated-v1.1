@@ -9,10 +9,11 @@
     content="Personal Indian stock market terminal. Watchlists, real-time NSE/BSE corporate filings, and full fundamental screener powered by yfinance.">
 
   <!-- Progressive Web App & Native Standalone App Support -->
-  <link rel="manifest" href="/static/manifest.webmanifest">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="StockScreener">
+  <meta name="apple-mobile-web-app-title" content="IST Terminal">
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png">
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg">
   <link rel="icon" type="image/png" sizes="192x192" href="/static/icon-192.png">
@@ -452,6 +453,14 @@
             <span class="w-2 h-2 rounded-full bg-blue-500 animate-ping"></span>
             <span id="systemBootstrapText">Syncing...</span>
           </div>
+
+          <!-- Install App (PWA / Mobile / Desktop) Button -->
+          <button type="button" id="pwaInstallBtn" title="Install Indian Stock Terminal on Phone or Desktop"
+            aria-label="Install Indian Stock Terminal App"
+            class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 transition-all cursor-pointer">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+            <span class="hidden sm:inline" id="pwaInstallBtnLabel">Install App</span>
+          </button>
 
           <!-- Connect AI (MCP) Button -->
           <button type="button" id="connectAiBtn" title="Connect AI Assistant (MCP)"
@@ -1334,7 +1343,7 @@
                 <div>
                   <h3 class="font-extrabold text-sm text-slate-900 dark:text-white">Market Outperformers</h3>
                   <p id="overviewMoversSubtitle" class="text-[11px] text-slate-400">Top intraday gainers &amp; laggards
-                    across watchlists</p>
+                    across Watchlists &amp; Portfolios</p>
                 </div>
               </div>
 
@@ -1342,7 +1351,7 @@
                 <!-- Index Selector Dropdown -->
                 <select id="overviewMoversIndexSelect"
                   class="text-xs bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 font-semibold focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer">
-                  <option value="watchlists">Watchlists</option>
+                  <option value="watchlists">Watchlist &amp; Portfolio</option>
                   <optgroup label="Broad Benchmarks">
                     <option value="^NSEI">NIFTY 50</option>
                     <option value="^NSEBANK">NIFTY BANK</option>
@@ -3153,27 +3162,16 @@
             </div>
           </div>
           <div class="flex items-center gap-2">
-            <div
-              class="inline-flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg text-xs font-semibold">
-              <button type="button" onclick="setGrowthMatrixShowcaseMode('cards')" id="growthMatrixShowcase_cards"
-                class="px-2.5 py-1 rounded-md text-[11px] font-bold bg-white dark:bg-slate-700 text-blue-700 dark:text-blue-300 shadow-2xs transition-all cursor-pointer">
-                🃏 Cards
-              </button>
-              <button type="button" onclick="setGrowthMatrixShowcaseMode('table')" id="growthMatrixShowcase_table"
-                class="px-2.5 py-1 rounded-md text-[11px] font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-all cursor-pointer">
-                📊 Compact Table
-              </button>
-            </div>
             <span id="growthMatrixStocksCountBadge"
-              class="text-xs px-2.5 py-1 rounded-full font-mono font-bold bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">0
+              class="text-xs px-2.5 py-1 rounded-full font-mono tabular-nums font-bold bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">0
               Stocks</span>
           </div>
         </div>
 
-        <!-- Table View (Toggled by setGrowthMatrixShowcaseMode) -->
+        <!-- Compact Table View (Sole constituent view for Growth Matrix) -->
         <div id="growthMatrixTableView"
-          class="hidden overflow-x-auto rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/60 max-h-[500px] overflow-y-auto">
-          <table class="w-full text-left text-xs border-collapse">
+          class="overflow-x-auto rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/60 max-h-[560px] overflow-y-auto">
+          <table class="w-full text-left text-xs border-collapse tabular-nums">
             <thead
               class="bg-slate-50 dark:bg-slate-800/90 text-[10px] font-bold text-slate-500 uppercase tracking-wider border-b border-slate-200 dark:border-slate-700 sticky top-0 z-10 backdrop-blur-xs">
               <tr>
@@ -3188,13 +3186,9 @@
                 <th class="py-2.5 px-3 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody id="growthMatrixTableBody" class="divide-y divide-slate-100 dark:divide-slate-800/60 font-mono">
+            <tbody id="growthMatrixTableBody" class="divide-y divide-slate-100 dark:divide-slate-800/60 font-mono tabular-nums">
             </tbody>
           </table>
-        </div>
-
-        <div id="growthMatrixCardsGrid" class="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch">
-          <!-- Filtered Growth Matrix cards rendered here -->
         </div>
       </section>
 
@@ -5189,18 +5183,18 @@
                 class="pl-8 pr-2.5 py-1 text-xs rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500 w-36">
             </div>
             <div class="flex items-center gap-1 overflow-x-auto no-scrollbar text-xs" id="breadthSectorFilterPills">
-              <button onclick="setSectorFilter('ALL')" id="secFilt_ALL"
-                class="sec-filter-pill px-2.5 py-1 rounded-lg font-bold text-xs bg-blue-600 text-white shadow-2xs cursor-pointer">All</button>
-              <button onclick="setSectorFilter('BULLISH')" id="secFilt_BULLISH"
-                class="sec-filter-pill px-2.5 py-1 rounded-lg font-medium text-xs bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 cursor-pointer">Bullish
+              <button type="button" onclick="setSectorFilter('ALL')" id="secFilt_ALL" data-sector-filter="ALL"
+                class="sec-filter-pill px-2.5 py-1 rounded-lg font-bold text-xs bg-blue-600 text-white shadow-2xs cursor-pointer transition-colors">All</button>
+              <button type="button" onclick="setSectorFilter('BULLISH')" id="secFilt_BULLISH" data-sector-filter="BULLISH"
+                class="sec-filter-pill px-2.5 py-1 rounded-lg font-medium text-xs bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer transition-colors">Bullish
                 (>50%)</button>
-              <button onclick="setSectorFilter('LEADING')" id="secFilt_LEADING"
-                class="sec-filter-pill px-2.5 py-1 rounded-lg font-medium text-xs bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 cursor-pointer">Leading
+              <button type="button" onclick="setSectorFilter('LEADING')" id="secFilt_LEADING" data-sector-filter="LEADING"
+                class="sec-filter-pill px-2.5 py-1 rounded-lg font-medium text-xs bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer transition-colors">Leading
                 RRG</button>
-              <button onclick="setSectorFilter('IMPROVING')" id="secFilt_IMPROVING"
-                class="sec-filter-pill px-2.5 py-1 rounded-lg font-medium text-xs bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 cursor-pointer">Improving</button>
-              <button onclick="setSectorFilter('GAINERS')" id="secFilt_GAINERS"
-                class="sec-filter-pill px-2.5 py-1 rounded-lg font-medium text-xs bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 cursor-pointer">Day
+              <button type="button" onclick="setSectorFilter('IMPROVING')" id="secFilt_IMPROVING" data-sector-filter="IMPROVING"
+                class="sec-filter-pill px-2.5 py-1 rounded-lg font-medium text-xs bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer transition-colors">Improving</button>
+              <button type="button" onclick="setSectorFilter('GAINERS')" id="secFilt_GAINERS" data-sector-filter="GAINERS"
+                class="sec-filter-pill px-2.5 py-1 rounded-lg font-medium text-xs bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer transition-colors">Day
                 Gainers</button>
             </div>
           </div>
@@ -8204,19 +8198,18 @@
   <!-- MODALS: Create Watchlist & Add Stock                           -->
   <!-- ============================================================== -->
 
-  <!-- Modal: Standalone App on macOS & iPhone -->
+  <!-- Modal: Install on Mobile, Office Laptop & Desktop -->
   <div id="installAppModal" role="dialog" aria-modal="true" aria-labelledby="installAppModalTitle"
     class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
     <div
-      class="bg-white dark:bg-slate-900 rounded-2xl p-6 border border-slate-200 dark:border-slate-800 max-w-lg w-full shadow-2xl space-y-5">
+      class="bg-white dark:bg-slate-900 rounded-2xl p-6 border border-slate-200 dark:border-slate-800 max-w-xl w-full max-h-[90vh] overflow-y-auto shadow-2xl space-y-4">
       <div class="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
         <div class="flex items-center gap-3">
           <img src="/static/icon-192.png" alt="App Icon"
             class="w-9 h-9 rounded-xl shadow-md border border-slate-200 dark:border-slate-700">
           <div>
-            <h3 id="installAppModalTitle" class="text-base font-bold text-slate-900 dark:text-white">Run as Standalone
-              Native App</h3>
-            <p class="text-[11px] text-slate-400">Launch without browser tabs or address bar on macOS &amp; iPhone</p>
+            <h3 id="installAppModalTitle" class="text-base font-bold text-slate-900 dark:text-white">Install Indian Stock Terminal (100% On-Device)</h3>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400">Zero hosted server — all data &amp; watchlists stay locally on your device</p>
           </div>
         </div>
         <button id="closeInstallAppModalBtn" aria-label="Close modal"
@@ -8225,54 +8218,86 @@
         </button>
       </div>
 
-      <div class="space-y-4">
-        <!-- macOS Desktop Option -->
-        <div
-          class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-700/60 space-y-2">
+      <!-- Native 1-Click Browser Window Pin Banner (shown when beforeinstallprompt is ready) -->
+      <div id="pwaNativeInstallBox" class="hidden p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 flex items-center justify-between gap-3">
+        <div>
+          <div class="text-xs font-bold text-emerald-900 dark:text-emerald-200">Pin as Standalone Desktop Window</div>
+          <p class="text-[11px] text-emerald-700 dark:text-emerald-400 mt-0.5">Launch your local terminal with its own taskbar/dock icon and zero browser tabs.</p>
+        </div>
+        <button type="button" id="pwaModalInstallNowBtn"
+          class="shrink-0 inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm transition-colors cursor-pointer">
+          <i data-lucide="download" class="w-3.5 h-3.5"></i>
+          <span>Pin App</span>
+        </button>
+      </div>
+
+      <div class="space-y-3">
+        <!-- Option 1: Standalone Downloads (GitHub Releases — Windows & Mac) -->
+        <div class="p-3.5 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200/80 dark:border-emerald-800/50 space-y-2">
           <div class="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-white">
-            <i data-lucide="laptop" class="w-4 h-4 text-blue-600"></i>
-            <span>macOS Desktop App</span>
-            <span
-              class="text-[9px] px-1.5 py-0.2 rounded font-black bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300 ml-auto">Built
-              .app</span>
+            <i data-lucide="package" class="w-4 h-4 text-emerald-600"></i>
+            <span>Standalone Laptop Downloads (No Python Needed)</span>
+            <span class="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 ml-auto">Zero Admin Rights</span>
           </div>
-          <p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-            A native standalone <strong>Stock Screener.app</strong> has been built for you in the project folder with
-            custom ICNS dock icon and zero browser frame!
-          </p>
-          <div
-            class="bg-slate-900 text-slate-100 p-2.5 rounded-lg font-mono text-[11px] flex items-center justify-between select-all">
-            <span>open "Stock Screener.app"</span>
-            <span class="text-[9px] text-slate-400">Run in Terminal / Double-click in Finder</span>
-          </div>
-          <p class="text-[11px] text-slate-400">
-            <strong>Or in Safari/Chrome:</strong> Click <em>File &rarr; Add to Dock</em> or the Install icon in the
-            address bar.
+          <ul class="text-xs text-slate-600 dark:text-slate-400 space-y-1 list-disc list-inside leading-relaxed">
+            <li><strong>Windows Office Laptop (Portable ZIP):</strong> Download <code class="font-mono text-[10px]">IndianStockTerminal-Windows-Portable.zip</code> from Releases, unzip anywhere, and double-click <code class="font-mono text-[10px]">IndianStockTerminal.exe</code>.</li>
+            <li><strong>Windows Standard Installer:</strong> Run <code class="font-mono text-[10px]">IndianStockTerminal-Setup.exe</code> (installs per-user in <code class="font-mono text-[10px]">%LOCALAPPDATA%</code>, no admin password).</li>
+            <li><strong>macOS (Apple Silicon &amp; Intel):</strong> Download the <code class="font-mono text-[10px]">arm64</code> or <code class="font-mono text-[10px]">x86_64</code> <code class="font-mono text-[10px]">.dmg</code> / <code class="font-mono text-[10px]">Portable.zip</code> from Releases.</li>
+          </ul>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400">
+            Includes automatic Windows Certificate Store / macOS Keychain TLS trust and OS proxy support for Zscaler/Netskope corporate networks, plus <code class="font-mono text-[10px]">SHA256SUMS.txt</code> verification.
           </p>
         </div>
 
-        <!-- iPhone / iOS Option -->
-        <div
-          class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-700/60 space-y-2">
+        <!-- Option 2: Pin Local Window on Desktop or Same-Wi-Fi Phone -->
+        <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-700/60 space-y-1.5">
           <div class="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-white">
-            <i data-lucide="smartphone" class="w-4 h-4 text-emerald-600"></i>
-            <span>iPhone / iOS Standalone App</span>
-            <span
-              class="text-[9px] px-1.5 py-0.2 rounded font-black bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 ml-auto">PWA</span>
+            <i data-lucide="app-window" class="w-4 h-4 text-blue-600"></i>
+            <span>Pin Frameless App Window (Edge, Chrome, Safari)</span>
+            <button type="button" id="pwaCopyAppUrlBtn"
+              class="ml-auto inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer">
+              <i data-lucide="copy" class="w-3 h-3"></i>
+              <span id="pwaCopyAppUrlLabel">Copy Local URL</span>
+            </button>
           </div>
-          <ol class="text-xs text-slate-500 dark:text-slate-400 space-y-1 list-decimal list-inside leading-relaxed">
-            <li>Open this URL in <strong>Safari</strong> on your iPhone.</li>
-            <li>Tap the <strong>Share</strong> button (box with upward arrow) at the bottom.</li>
-            <li>Scroll down and tap <strong>"Add to Home Screen"</strong>.</li>
-            <li>Launch it directly from your iPhone Home Screen with no address bar or tabs!</li>
-          </ol>
+          <p class="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+            <strong>Edge:</strong> <em>··· Menu &rarr; Apps &rarr; Install this site as an app</em> &middot;
+            <strong>Chrome:</strong> Address bar <em>Install</em> icon &middot;
+            <strong>macOS Safari:</strong> <em>File &rarr; Add to Dock</em> &middot;
+            <strong>iPhone (same Wi-Fi with <code class="font-mono text-[10px]">--lan</code>):</strong> <em>Safari &rarr; Share &rarr; Add to Home Screen</em>.
+          </p>
+        </div>
+
+        <!-- Option 3: From Source Launchers (macOS / Windows / Linux) -->
+        <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-700/60 space-y-2">
+          <div class="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-white">
+            <i data-lucide="terminal" class="w-4 h-4 text-indigo-600"></i>
+            <span>Run From Source (Mac, Windows &amp; Linux)</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 font-mono text-[11px]">
+            <div class="bg-slate-900 text-slate-100 px-2.5 py-2 rounded-lg">
+              <div class="text-[9px] text-slate-400 mb-0.5">macOS</div>
+              <div class="select-all">./start_mac.sh</div>
+            </div>
+            <div class="bg-slate-900 text-slate-100 px-2.5 py-2 rounded-lg">
+              <div class="text-[9px] text-slate-400 mb-0.5">Windows</div>
+              <div class="select-all">start_windows.bat</div>
+            </div>
+            <div class="bg-slate-900 text-slate-100 px-2.5 py-2 rounded-lg">
+              <div class="text-[9px] text-slate-400 mb-0.5">Linux</div>
+              <div class="select-all">./start_linux.sh</div>
+            </div>
+          </div>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400">
+            Auto-provisions isolated Python 3.11 without admin rights and uses OS Keychain/Certificate Store TLS automatically.
+          </p>
         </div>
       </div>
 
-      <div class="pt-2 flex justify-end">
+      <div class="pt-1 flex justify-end">
         <button id="okInstallAppBtn"
           class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer">
-          Got It
+          Done
         </button>
       </div>
     </div>
@@ -9303,6 +9328,16 @@
           </div>
         </div>
 
+        <div class="p-4 rounded-2xl bg-blue-50 dark:bg-blue-950/35 border border-blue-200/80 dark:border-blue-800/60 text-blue-950 dark:text-blue-100 space-y-1.5">
+          <div class="font-bold text-xs uppercase tracking-wider flex items-center gap-1.5 text-blue-700 dark:text-blue-300">
+            <i data-lucide="clock" class="w-4 h-4"></i>
+            <span>First-Time Data Population (~15–20 Minutes)</span>
+          </div>
+          <p class="text-xs font-medium leading-relaxed text-blue-900/90 dark:text-blue-200/90">
+            On initial launch, the terminal downloads and verifies full NSE/BSE equities, historical price bars, quarterly disclosures, and market breadth directly from official sources. Please allow approximately <strong>15–20 minutes</strong> (depending on your internet connection and speed) for all sections to populate completely—once synced, data is cached locally for fast reloads.
+          </p>
+        </div>
+
         <div class="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-200 space-y-1.5">
           <div class="font-bold text-xs uppercase tracking-wider flex items-center gap-1.5 text-amber-700 dark:text-amber-300">
             <i data-lucide="alert-triangle" class="w-4 h-4"></i>
@@ -9460,8 +9495,15 @@
     </div>
   </div>
 
+  <!-- Subtle Offline Mode Indicator (PWA) -->
+  <div id="pwaOfflineBanner" role="status" aria-live="polite"
+    class="hidden fixed bottom-4 left-4 z-[160] flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-950/95 text-amber-100 border border-amber-500/40 shadow-lg text-xs font-semibold">
+    <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+    <span>Offline mode — showing locally cached market snapshot</span>
+  </div>
+
   <!-- App Javascript with cache buster -->
-  <script src="/static/app.js?v=4.9.0"></script>
+  <script src="/static/app.js?v=4.9.3"></script>
   <!-- Modular Native ES Modules -->
   <script type="module" src="/static/js/main.js?v=4.0.0"></script>
   <!-- System UI (Disclaimer, MCP, Update Banner, Diagnostics, Shutdown) -->

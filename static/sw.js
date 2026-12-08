@@ -1,32 +1,21 @@
-const CACHE_NAME = 'stockscreener-v4.9.0';
+const CACHE_NAME = 'stockscreener-v4.9.2';
 const STATIC_ASSETS = [
   '/',
+  '/manifest.webmanifest',
   '/static/index.html',
   '/static/styles.css',
-  '/static/js/main.js',
-  '/static/js/api.js',
-  '/static/js/state.js',
-  '/static/js/components/freshnessBadge.js',
-  '/static/js/components/dataTable.js',
-  '/static/js/views/convergence.js',
-  '/static/js/views/systemHealth.js',
-  '/static/js/views/overview.js',
-  '/static/js/views/breadth.js',
-  '/static/js/views/sectors.js',
-  '/static/js/views/screener.js',
-  '/static/js/views/deals.js',
-  '/static/js/views/results.js',
-  '/static/js/views/watchlist.js',
-  '/static/js/views/portfolio.js',
   '/static/icon-192.png',
   '/static/icon-512.png',
   '/static/apple-touch-icon.png',
-  '/static/icon.svg',
-  '/static/manifest.webmanifest'
+  '/static/icon.svg'
 ];
 
 self.addEventListener('install', (e) => {
-  self.skipWaiting();
+  e.waitUntil(
+    caches.open(CACHE_NAME)
+      .then((cache) => Promise.allSettled(STATIC_ASSETS.map((url) => cache.add(url))))
+      .then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener('activate', (e) => {
