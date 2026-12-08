@@ -91,6 +91,8 @@ hiddenimports = [
     'formatter',
     'peer_data',
     'aliases',
+    'response_cache',
+    'refresh_atlas_quotes',
 ]
 
 binaries = []

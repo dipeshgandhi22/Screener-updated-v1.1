@@ -92,7 +92,7 @@ if [ ! -x "$VENV_DIR/bin/python" ]; then
                 curl -LsSf https://astral.sh/uv/install.sh | sh
                 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
             else
-                echo "ERROR: curl not available. On a restricted office Mac, open the hosted web URL in Chrome/Safari and click 'Install App' (zero setup needed)."
+                echo "ERROR: curl not available. Download the pre-built macOS .dmg or Portable.zip from GitHub Releases (no Python or curl needed)."
                 exit 1
             fi
         fi

@@ -76,7 +76,7 @@ if [ ! -x "$VENV_DIR/bin/python" ]; then
                 wget -qO- https://astral.sh/uv/install.sh | sh
                 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
             else
-                echo "ERROR: Please install Python 3.11 or open the hosted web URL in Chrome/Edge and click 'Install App'."
+                echo "ERROR: Neither curl nor wget is available. Please install Python 3.11 (e.g. sudo apt install python3.11 python3.11-venv) and re-run ./start_linux.sh."
                 exit 1
             fi
         fi
