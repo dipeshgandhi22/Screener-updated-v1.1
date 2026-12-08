@@ -1,0 +1,26 @@
+name: Feature Request
+description: Suggest a new screener, chart, indicator, or workflow improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem or research workflow does this help with?
+      description: Describe the market analysis use case.
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Feature / UI Behavior
+      description: Explain how you would like this to work inside the terminal.
+    validations:
+      required: true
+
+  - type: textarea
+    id: data_source
+    attributes:
+      label: Public Data Source (if applicable)
+      description: Note whether this uses existing NSE/BSE/Yahoo data or a new public endpoint.

@@ -1,0 +1,68 @@
+name: Bug Report
+description: Report a bug, data loading glitch, or installation issue
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! You can copy sanitized diagnostics from the **Report Issue** button inside the app top bar.
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Windows 11
+        - Windows 10
+        - macOS (Apple Silicon M1/M2/M3/M4)
+        - macOS (Intel)
+        - Linux
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install_method
+    attributes:
+      label: How did you run the app?
+      options:
+        - Windows Portable ZIP (IndianStockTerminal-Windows-Portable.zip)
+        - Windows Installer (IndianStockTerminal-Setup.exe)
+        - macOS DMG / Portable ZIP
+        - Source launcher (start_windows.bat / start_mac.sh / start_linux.sh)
+        - Manual Python command
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: environment
+    attributes:
+      label: Environment Details
+      options:
+        - label: Running on a corporate / office laptop
+        - label: Behind a corporate proxy / SSL inspection (Zscaler, Netskope, etc.)
+        - label: This is my first run (within the initial 15-20 min data sync window)
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue and the exact tab/section where it occurred.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Launch app...
+        2. Open tab...
+        3. Observe error...
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Terminal Output / Sanitized Diagnostics (Optional)
+      description: Paste any terminal error or output from the in-app "Report Issue -> Copy Diagnostics" button.
+      render: text
