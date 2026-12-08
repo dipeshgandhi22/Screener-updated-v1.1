@@ -102,11 +102,12 @@ hiddenimports = [
     'aliases',
     'response_cache',
     'refresh_atlas_quotes',
+    'pdfplumber',
 ]
 
 binaries = []
 
-for pkg in ('curl_cffi', 'yfinance', 'fastapi', 'uvicorn', 'pydantic', 'mcp', 'truststore', 'certifi'):
+for pkg in ('curl_cffi', 'yfinance', 'fastapi', 'uvicorn', 'pydantic', 'mcp', 'truststore', 'certifi', 'pdfplumber'):
     try:
         pkg_datas, pkg_binaries, pkg_hidden = collect_all(pkg)
         datas += pkg_datas
@@ -119,10 +120,6 @@ _EXCLUDES = [
     'tkinter',
     'matplotlib',
     'notebook',
-    'PIL',
-    'Pillow',
-    'pdfplumber',
-    'pypdfium2',
     'lxml',
     'jiter',
     'pymupdf',
