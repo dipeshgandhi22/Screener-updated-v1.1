@@ -308,7 +308,7 @@ window.BackgroundPrefetch = BackgroundPrefetch;
 // Application State
 const state = {
   navFlatMode: false,
-  activeView: 'watchlist', // 'overview' | 'watchlist' | 'filings' | 'deals' | 'indices' | 'stock'
+  activeView: 'overview', // 'overview' | 'watchlist' | 'filings' | 'deals' | 'indices' | 'stock'
   initialRefreshedViews: new Set(), // Tracks pages auto-refreshed on first open in current session
   chartStyle: 'line', // 'line' | 'candle'
   chartMetric: 'price', // 'price' | 'pe' | 'pb' | 'ev_ebitda' | 'mcap_sales'
@@ -358,9 +358,15 @@ const state = {
   navHistory: [],
   isInternalRouteSwitch: false,
 
-  // Market Outperformers Index Filter State
-  overviewMoversIndex: 'watchlists', // 'watchlists' or index symbol like '^NSEI'
+  // Market Outperformers Two-Tier Filter State (Watchlists | Portfolios | Index Dropdown)
+  overviewMoversSegment: 'watchlists', // 'watchlists' | 'portfolios' | 'index'
+  overviewMoversSelectedWlId: 'all',
+  overviewMoversSelectedPortId: 'all',
+  overviewMoversIndex: '', // '' when in watchlists/portfolios mode, or index symbol like '^NSEI'
   overviewMoversIndexCache: {},
+  overviewMoversWatchlists: [],
+  overviewMoversPortfolios: [],
+  overviewMoversListsLoaded: false,
 
   // Index Detail Page State & Cache
   activeIndexDetailSymbol: null,
@@ -1612,7 +1618,7 @@ function initDrawerNavigation() {
 
   // Default Landing View Dropdown
   if (drawerDefaultViewSelect) {
-    drawerDefaultViewSelect.value = localStorage.getItem('screener_default_view') || 'watchlist';
+    drawerDefaultViewSelect.value = localStorage.getItem('screener_default_view') || 'overview';
     drawerDefaultViewSelect.addEventListener('change', (e) => {
       localStorage.setItem('screener_default_view', e.target.value);
     });
@@ -1620,7 +1626,7 @@ function initDrawerNavigation() {
 
   // Clear Terminal Cache (localStorage + IndexedDB snapshot cache)
   drawerClearCacheBtn?.addEventListener('click', async () => {
-    const defaultView = localStorage.getItem('screener_default_view') || 'watchlist';
+    const defaultView = localStorage.getItem('screener_default_view') || 'overview';
     const theme = localStorage.getItem('screener_theme') || 'light';
     localStorage.clear();
     localStorage.setItem('screener_default_view', defaultView);
@@ -1698,8 +1704,8 @@ function initSettingsModal() {
   };
 
   const updateModalState = () => {
-    const current = localStorage.getItem('screener_default_view') || 'watchlist';
-    if (activeBadge) activeBadge.textContent = homescreenLabels[current] || 'Watchlists';
+    const current = localStorage.getItem('screener_default_view') || 'overview';
+    if (activeBadge) activeBadge.textContent = homescreenLabels[current] || 'Overview Dashboard';
     if (drawerDefaultViewSelect) drawerDefaultViewSelect.value = current;
 
     cards.forEach(card => {
@@ -2301,7 +2307,7 @@ function initViewRouting() {
 
   brandLogoBtn?.addEventListener('click', (e) => {
     e.preventDefault();
-    const home = localStorage.getItem('screener_default_view') || 'watchlist';
+    const home = localStorage.getItem('screener_default_view') || 'overview';
     switchView(home);
   });
 
@@ -2382,8 +2388,8 @@ function initViewRouting() {
     }
   });
 
-  // Initial Route Check: Default to user preference or Watchlist
-  const defaultSavedView = localStorage.getItem('screener_default_view') || 'watchlist';
+  // Initial Route Check: Default to user preference or Overview Dashboard
+  const defaultSavedView = localStorage.getItem('screener_default_view') || 'overview';
   const rawHash = window.location.hash.replace('#', '').trim();
   const validSystemViews = ['overview', 'portfolio', 'watchlist', 'compare', 'comparison', 'results', 'growthMatrix', 'pead', 'filings', 'deals', 'indices', 'breadth', 'scanners', 'atlas', 'sectorEmaBreadth', 'rsi'];
   if (rawHash === 'overview') {
@@ -2424,7 +2430,7 @@ function initViewRouting() {
     switchView('stock', rawHash);
   } else {
     // Clean URL and display default view
-    if (window.location.hash && defaultSavedView === 'watchlist') {
+    if (window.location.hash && defaultSavedView === 'overview') {
       window.history.replaceState(null, '', window.location.pathname);
     }
     switchView(defaultSavedView);
@@ -6753,8 +6759,8 @@ function applyLiveOverviewUpdates(data) {
   if (data.confluenceLeaders) renderOverviewConsensusRadar(data.confluenceLeaders);
   if (data.returnLeaderboards) renderOverviewReturnLeaderboards(data.returnLeaderboards);
   if (data.sector30dHistory) renderOverviewSector30dChart(data.sector30dHistory);
-  if (state.overviewMoversIndex === 'watchlists' || !state.overviewMoversIndex) {
-    if (data.topGainers && data.topLosers) {
+  if (state.overviewMoversSegment === 'watchlists' && state.overviewMoversSelectedWlId === 'all' && !state.overviewMoversIndex) {
+    if (data.topGainers && data.topLosers && !(state.overviewMoversIndexCache && state.overviewMoversIndexCache['wl:all'])) {
       renderOverviewMovers(data.topGainers, data.topLosers);
     }
   }
@@ -6832,6 +6838,32 @@ async function triggerLiveTick() {
     // 6. Update Header Benchmark Ticker
     if (document.getElementById('benchmarkTickerWidget') && !document.getElementById('benchmarkTickerWidget').classList.contains('hidden')) {
       await loadIndexTicker(currentIndexMode || 'NIFTY');
+    }
+
+    // 7. Silently revalidate Quarterly Results via ETag/304 every 5 minutes so newly filed earnings auto-update all dependent views
+    if (!state.live.lastResultsAutoCheck || nowTs - state.live.lastResultsAutoCheck > 300000) {
+      state.live.lastResultsAutoCheck = nowTs;
+      if (typeof TerminalCache !== 'undefined' && typeof TerminalCache.fetchCachedJson === 'function') {
+        const prevLen = Array.isArray(state.results?.data) ? state.results.data.length : 0;
+        const prevTopKey = prevLen > 0 ? `${state.results.data[0]?.symbol || ''}:${state.results.data[0]?.filing_date_iso || ''}` : '';
+        TerminalCache.fetchCachedJson('results:recent:5000', '/api/results/recent?limit=5000', {
+          forceRefresh: false,
+          isValid: (d) => Array.isArray(d) && d.length > 0,
+          onFresh: (items) => {
+            const nextTopKey = items.length > 0 ? `${items[0]?.symbol || ''}:${items[0]?.filing_date_iso || ''}` : '';
+            const changed = items.length !== prevLen || nextTopKey !== prevTopKey;
+            if (state.results) state.results.data = items;
+            if (changed) {
+              if (typeof window.populateMatrixCustomFilters === 'function') window.populateMatrixCustomFilters();
+              if (state.activeView === 'results' && typeof filterAndRenderResultsCards === 'function') {
+                filterAndRenderResultsCards();
+              } else if (state.activeView === 'overview' && typeof loadOverviewSummary === 'function') {
+                loadOverviewSummary(false);
+              }
+            }
+          },
+        }).catch(() => {});
+      }
     }
   } catch (err) {
     console.debug('Live tick error:', err);
@@ -11455,39 +11487,44 @@ function initOverviewDashboard() {
   const overviewMarketFilingsBtn = document.getElementById('overviewTabFilingsMarketBtn');
   const overviewWlFilingsBtn = document.getElementById('overviewTabFilingsWlBtn');
   const moversIndexSelect = document.getElementById('overviewMoversIndexSelect');
+  const moversSegWatchlistsBtn = document.getElementById('overviewMoversSegWatchlists');
+  const moversSegPortfoliosBtn = document.getElementById('overviewMoversSegPortfolios');
 
-  refreshBtn?.addEventListener('click', () => loadOverviewDashboard(true));
+  refreshBtn?.addEventListener('click', () => {
+    state.overviewMoversIndexCache = {};
+    state.overviewMoversListsLoaded = false;
+    loadOverviewDashboard(true);
+  });
+
+  moversSegWatchlistsBtn?.addEventListener('click', () => {
+    setOverviewMoversSegment('watchlists');
+  });
+
+  moversSegPortfoliosBtn?.addEventListener('click', () => {
+    setOverviewMoversSegment('portfolios');
+  });
 
   moversIndexSelect?.addEventListener('change', (e) => {
-    handleOverviewMoversIndexChange(e.target.value);
+    const val = (e.target.value || '').trim();
+    if (!val) {
+      setOverviewMoversSegment(state.overviewMoversSegment === 'portfolios' ? 'portfolios' : 'watchlists');
+    } else {
+      handleOverviewMoversIndexChange(val);
+    }
   });
 
   tabGainers?.addEventListener('click', () => {
     state.overviewMoversTab = 'gainers';
-    tabGainers.className = 'px-2 py-0.5 rounded-md bg-white dark:bg-slate-700 text-emerald-600 dark:text-emerald-400 shadow-sm transition-all cursor-pointer';
-    tabLosers.className = 'px-2 py-0.5 rounded-md text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white transition-all cursor-pointer';
-    if (state.overviewMoversIndex && state.overviewMoversIndex !== 'watchlists') {
-      const cached = state.overviewMoversIndexCache[state.overviewMoversIndex];
-      if (cached) {
-        renderOverviewMovers(cached.gainers, cached.losers);
-      }
-    } else if (state.overviewData) {
-      renderOverviewMovers(state.overviewData.topGainers, state.overviewData.topLosers);
-    }
+    tabGainers.className = 'px-2.5 py-1 rounded-md bg-white dark:bg-slate-700 text-emerald-600 dark:text-emerald-400 shadow-sm transition-all cursor-pointer';
+    tabLosers.className = 'px-2.5 py-1 rounded-md text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white transition-all cursor-pointer';
+    renderCurrentOverviewMoversFromCache();
   });
 
   tabLosers?.addEventListener('click', () => {
     state.overviewMoversTab = 'losers';
-    tabLosers.className = 'px-2 py-0.5 rounded-md bg-white dark:bg-slate-700 text-rose-600 dark:text-rose-400 shadow-sm transition-all cursor-pointer';
-    tabGainers.className = 'px-2 py-0.5 rounded-md text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white transition-all cursor-pointer';
-    if (state.overviewMoversIndex && state.overviewMoversIndex !== 'watchlists') {
-      const cached = state.overviewMoversIndexCache[state.overviewMoversIndex];
-      if (cached) {
-        renderOverviewMovers(cached.gainers, cached.losers);
-      }
-    } else if (state.overviewData) {
-      renderOverviewMovers(state.overviewData.topGainers, state.overviewData.topLosers);
-    }
+    tabLosers.className = 'px-2.5 py-1 rounded-md bg-white dark:bg-slate-700 text-rose-600 dark:text-rose-400 shadow-sm transition-all cursor-pointer';
+    tabGainers.className = 'px-2.5 py-1 rounded-md text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white transition-all cursor-pointer';
+    renderCurrentOverviewMoversFromCache();
   });
 
   overviewMarketFilingsBtn?.addEventListener('click', () => {
@@ -11726,11 +11763,7 @@ function renderAllOverviewWidgets(data) {
   }
   _safeRender('portfolios', () => renderOverviewPortfolios(data.portfolios || data.watchlists || []));
   _safeRender('movers', () => {
-    if (state.overviewMoversIndex && state.overviewMoversIndex !== 'watchlists') {
-      handleOverviewMoversIndexChange(state.overviewMoversIndex);
-    } else {
-      renderOverviewMovers(data.topGainers, data.topLosers);
-    }
+    loadOverviewMoversForCurrentScope();
   });
   _safeRender('deals', () => renderOverviewDeals(data.recentDeals));
   _safeRender('filings', () => {
@@ -12068,56 +12101,301 @@ function renderOverviewWatchlists(watchlists) {
   renderOverviewPortfolios(watchlists);
 }
 
-async function handleOverviewMoversIndexChange(indexVal) {
-  state.overviewMoversIndex = indexVal;
-  const container = document.getElementById('overviewMoversContainer');
-  const subtitle = document.getElementById('overviewMoversSubtitle');
+function _getOverviewMoversCacheKey() {
+  if (state.overviewMoversSegment === 'index' && state.overviewMoversIndex) {
+    return `idx:${state.overviewMoversIndex}`;
+  }
+  if (state.overviewMoversSegment === 'portfolios') {
+    return `port:${state.overviewMoversSelectedPortId || 'all'}`;
+  }
+  return `wl:${state.overviewMoversSelectedWlId || 'all'}`;
+}
 
-  if (indexVal === 'watchlists') {
-    if (subtitle) subtitle.textContent = 'Top intraday gainers & laggards across Watchlists & Portfolios';
-    if (state.overviewData) {
-      renderOverviewMovers(state.overviewData.topGainers, state.overviewData.topLosers);
+function renderCurrentOverviewMoversFromCache() {
+  const key = _getOverviewMoversCacheKey();
+  const cached = state.overviewMoversIndexCache && state.overviewMoversIndexCache[key];
+  if (cached) {
+    renderOverviewMovers(cached.gainers, cached.losers);
+    return true;
+  }
+  return false;
+}
+
+function _updateOverviewMoversSegmentUI() {
+  const wlBtn = document.getElementById('overviewMoversSegWatchlists');
+  const portBtn = document.getElementById('overviewMoversSegPortfolios');
+  const idxSel = document.getElementById('overviewMoversIndexSelect');
+  const subRow = document.getElementById('overviewMoversSubFilterRow');
+
+  const activeCls = 'px-2.5 py-1 rounded-lg bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-xs transition-all cursor-pointer';
+  const inactiveCls = 'px-2.5 py-1 rounded-lg text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white transition-all cursor-pointer';
+
+  const seg = state.overviewMoversSegment || 'watchlists';
+  if (wlBtn) wlBtn.className = seg === 'watchlists' ? activeCls : inactiveCls;
+  if (portBtn) portBtn.className = seg === 'portfolios' ? activeCls : inactiveCls;
+
+  if (idxSel) {
+    if (seg === 'index' && state.overviewMoversIndex) {
+      idxSel.value = state.overviewMoversIndex;
+      idxSel.classList.add('border-blue-500', 'text-blue-600', 'dark:text-blue-400');
+    } else {
+      idxSel.value = '';
+      idxSel.classList.remove('border-blue-500', 'text-blue-600', 'dark:text-blue-400');
     }
-    return;
   }
 
-  // Lookup human-readable index name from dropdown
-  const selEl = document.getElementById('overviewMoversIndexSelect');
-  const indexName = selEl?.options[selEl.selectedIndex]?.text || indexVal;
-  if (subtitle) subtitle.textContent = `Top intraday gainers & laggards in ${indexName}`;
+  if (subRow) {
+    if (seg === 'index') {
+      subRow.classList.add('hidden');
+    } else {
+      subRow.classList.remove('hidden');
+    }
+  }
+}
 
-  if (state.overviewMoversIndexCache && state.overviewMoversIndexCache[indexVal]) {
-    const { gainers, losers } = state.overviewMoversIndexCache[indexVal];
+async function ensureOverviewMoversListsLoaded(force = false) {
+  if (state.overviewMoversListsLoaded && !force) {
+    return;
+  }
+  const [wlList, portList] = await Promise.all([
+    legacyApiFetch('/api/watchlists')
+      .then((r) => (r.ok ? r.json() : []))
+      .catch(() => (Array.isArray(state.watchlists) ? state.watchlists : [])),
+    legacyApiFetch('/api/portfolios')
+      .then((r) => (r.ok ? r.json() : []))
+      .catch(() => (Array.isArray(state.portfolios) ? state.portfolios : [])),
+  ]);
+  state.overviewMoversWatchlists = Array.isArray(wlList) ? wlList : [];
+  state.overviewMoversPortfolios = Array.isArray(portList) ? portList : [];
+  state.overviewMoversListsLoaded = true;
+
+  // Validate selected IDs still exist
+  if (
+    state.overviewMoversSelectedWlId !== 'all' &&
+    !state.overviewMoversWatchlists.some((w) => String(w.id) === String(state.overviewMoversSelectedWlId))
+  ) {
+    state.overviewMoversSelectedWlId = 'all';
+  }
+  if (
+    state.overviewMoversSelectedPortId !== 'all' &&
+    !state.overviewMoversPortfolios.some((p) => String(p.id) === String(state.overviewMoversSelectedPortId))
+  ) {
+    state.overviewMoversSelectedPortId = 'all';
+  }
+}
+
+function renderOverviewMoversSubFilters() {
+  const subRow = document.getElementById('overviewMoversSubFilterRow');
+  if (!subRow) return;
+
+  const seg = state.overviewMoversSegment || 'watchlists';
+  if (seg === 'index') {
+    subRow.classList.add('hidden');
+    return;
+  }
+  subRow.classList.remove('hidden');
+  subRow.textContent = '';
+
+  const isPort = seg === 'portfolios';
+  const items = isPort ? (state.overviewMoversPortfolios || []) : (state.overviewMoversWatchlists || []);
+  const selectedId = isPort ? (state.overviewMoversSelectedPortId || 'all') : (state.overviewMoversSelectedWlId || 'all');
+
+  const pills = [
+    { id: 'all', label: isPort ? 'All Portfolios' : 'All Watchlists', count: null },
+    ...items.map((item) => ({
+      id: String(item.id),
+      label: String(item.name || (isPort ? 'Portfolio' : 'Watchlist')),
+      count: Array.isArray(item.symbols) ? item.symbols.length : (item.symbolCount ?? null),
+    })),
+  ];
+
+  pills.forEach((pill) => {
+    const isActive = String(selectedId) === String(pill.id);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.dataset.moversSubId = pill.id;
+    btn.className = isActive
+      ? 'inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-600 text-white shadow-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors'
+      : 'inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200/70 dark:border-slate-700/70 whitespace-nowrap shrink-0 cursor-pointer transition-colors';
+
+    const nameSpan = document.createElement('span');
+    nameSpan.textContent = pill.label;
+    btn.appendChild(nameSpan);
+
+    if (pill.count !== null && pill.count !== undefined) {
+      const cnt = document.createElement('span');
+      cnt.className = isActive
+        ? 'text-[9px] font-mono px-1 rounded bg-white/20 text-white'
+        : 'text-[9px] font-mono px-1 rounded bg-slate-200/80 dark:bg-slate-700 text-slate-500 dark:text-slate-400';
+      cnt.textContent = String(pill.count);
+      btn.appendChild(cnt);
+    }
+
+    btn.addEventListener('click', () => {
+      if (isPort) {
+        state.overviewMoversSelectedPortId = pill.id;
+      } else {
+        state.overviewMoversSelectedWlId = pill.id;
+      }
+      renderOverviewMoversSubFilters();
+      loadOverviewMoversForCurrentScope();
+    });
+    subRow.appendChild(btn);
+  });
+}
+
+function _buildSortedMoversFromQuotes(quotesList) {
+  const dedup = new Map();
+  (quotesList || []).forEach((q) => {
+    if (!q) return;
+    const pct = Number(q.dayPct ?? q.changePct);
+    if (!Number.isFinite(pct)) return;
+    const key = String(q.cleanSymbol || q.symbol || '').replace(/\.(NS|BO)$/i, '').toUpperCase();
+    if (!key) return;
+    if (!dedup.has(key)) {
+      dedup.set(key, { ...q, dayPct: pct });
+    }
+  });
+  const valid = Array.from(dedup.values());
+  const gainers = [...valid].filter((x) => x.dayPct > 0).sort((a, b) => b.dayPct - a.dayPct).slice(0, 10);
+  const losers = [...valid].filter((x) => x.dayPct < 0).sort((a, b) => a.dayPct - b.dayPct).slice(0, 10);
+  // Fallback if all stocks moved in one direction so the opposite tab still shows least-positive / least-negative stocks
+  return {
+    gainers: gainers.length > 0 ? gainers : [...valid].sort((a, b) => b.dayPct - a.dayPct).slice(0, 10),
+    losers: losers.length > 0 ? losers : [...valid].sort((a, b) => a.dayPct - b.dayPct).slice(0, 10),
+  };
+}
+
+async function setOverviewMoversSegment(segment) {
+  state.overviewMoversSegment = segment;
+  if (segment !== 'index') {
+    state.overviewMoversIndex = '';
+  }
+  _updateOverviewMoversSegmentUI();
+  await ensureOverviewMoversListsLoaded();
+  renderOverviewMoversSubFilters();
+  await loadOverviewMoversForCurrentScope();
+}
+
+async function handleOverviewMoversIndexChange(indexVal) {
+  state.overviewMoversSegment = 'index';
+  state.overviewMoversIndex = indexVal;
+  _updateOverviewMoversSegmentUI();
+  await loadOverviewMoversForCurrentScope();
+}
+
+async function loadOverviewMoversForCurrentScope() {
+  const container = document.getElementById('overviewMoversContainer');
+  const subtitle = document.getElementById('overviewMoversSubtitle');
+  _updateOverviewMoversSegmentUI();
+
+  if (state.overviewMoversSegment !== 'index') {
+    await ensureOverviewMoversListsLoaded();
+    renderOverviewMoversSubFilters();
+  }
+
+  const cacheKey = _getOverviewMoversCacheKey();
+  const seg = state.overviewMoversSegment || 'watchlists';
+
+  // Compute human-readable scope title
+  let scopeLabel = 'Watchlists';
+  if (seg === 'index') {
+    const selEl = document.getElementById('overviewMoversIndexSelect');
+    scopeLabel = selEl?.options[selEl.selectedIndex]?.text || state.overviewMoversIndex;
+  } else if (seg === 'portfolios') {
+    const pid = state.overviewMoversSelectedPortId || 'all';
+    if (pid === 'all') {
+      scopeLabel = 'All Portfolios';
+    } else {
+      const pObj = (state.overviewMoversPortfolios || []).find((p) => String(p.id) === String(pid));
+      scopeLabel = pObj ? pObj.name : 'Selected Portfolio';
+    }
+  } else {
+    const wid = state.overviewMoversSelectedWlId || 'all';
+    if (wid === 'all') {
+      scopeLabel = 'All Watchlists';
+    } else {
+      const wObj = (state.overviewMoversWatchlists || []).find((w) => String(w.id) === String(wid));
+      scopeLabel = wObj ? wObj.name : 'Selected Watchlist';
+    }
+  }
+
+  if (subtitle) {
+    subtitle.textContent = `Top intraday gainers & laggards in ${scopeLabel}`;
+  }
+
+  if (state.overviewMoversIndexCache && state.overviewMoversIndexCache[cacheKey]) {
+    const { gainers, losers } = state.overviewMoversIndexCache[cacheKey];
     renderOverviewMovers(gainers, losers);
     return;
   }
 
   if (container) {
-    container.innerHTML = `
-      <div class="p-8 text-center text-slate-400 font-sans">
-        <div class="inline-block animate-spin rounded-full h-4 w-4 border-2 border-emerald-600 border-t-transparent mb-1.5"></div>
-        <p class="text-xs">Fetching movers for ${indexName}...</p>
-      </div>
-    `;
+    container.textContent = '';
+    const wrap = document.createElement('div');
+    wrap.className = 'p-8 text-center text-slate-400 font-sans';
+    const spinner = document.createElement('div');
+    spinner.className = 'inline-block animate-spin rounded-full h-4 w-4 border-2 border-emerald-600 border-t-transparent mb-1.5';
+    const msg = document.createElement('p');
+    msg.className = 'text-xs';
+    msg.textContent = `Loading movers for ${scopeLabel}...`;
+    wrap.appendChild(spinner);
+    wrap.appendChild(msg);
+    container.appendChild(wrap);
   }
 
   try {
-    const res = await legacyApiFetch(`/api/indices/${encodeURIComponent(indexVal)}/detail`);
-    if (!res.ok) throw new Error(`HTTP error ${res.status}`);
-    const data = await res.json();
-    const constituents = data.constituents || [];
+    let computed = { gainers: [], losers: [] };
 
-    const valid = constituents.filter(c => c && c.dayPct !== null && c.dayPct !== undefined && !isNaN(c.dayPct));
-    const sortedGainers = [...valid].sort((a, b) => (b.dayPct || 0) - (a.dayPct || 0)).slice(0, 8);
-    const sortedLosers = [...valid].sort((a, b) => (a.dayPct || 0) - (b.dayPct || 0)).slice(0, 8);
+    if (seg === 'index') {
+      const res = await legacyApiFetch(`/api/indices/${encodeURIComponent(state.overviewMoversIndex)}/detail`);
+      if (!res.ok) throw new Error(`HTTP error ${res.status}`);
+      const data = await res.json();
+      computed = _buildSortedMoversFromQuotes(data.constituents || []);
+    } else if (seg === 'portfolios') {
+      const pid = state.overviewMoversSelectedPortId || 'all';
+      const targetPorts = pid === 'all'
+        ? (state.overviewMoversPortfolios || [])
+        : (state.overviewMoversPortfolios || []).filter((p) => String(p.id) === String(pid));
+      const responses = await Promise.all(
+        targetPorts.map((p) =>
+          legacyApiFetch(`/api/portfolios/${encodeURIComponent(p.id)}/quotes`)
+            .then((r) => (r.ok ? r.json() : { quotes: [] }))
+            .catch(() => ({ quotes: [] }))
+        )
+      );
+      const allQuotes = responses.flatMap((d) => (Array.isArray(d.quotes) ? d.quotes : []));
+      computed = _buildSortedMoversFromQuotes(allQuotes);
+    } else {
+      const wid = state.overviewMoversSelectedWlId || 'all';
+      const targetWls = wid === 'all'
+        ? (state.overviewMoversWatchlists || [])
+        : (state.overviewMoversWatchlists || []).filter((w) => String(w.id) === String(wid));
+      const responses = await Promise.all(
+        targetWls.map((w) =>
+          legacyApiFetch(`/api/watchlists/${encodeURIComponent(w.id)}/quotes`)
+            .then((r) => (r.ok ? r.json() : { quotes: [] }))
+            .catch(() => ({ quotes: [] }))
+        )
+      );
+      const allQuotes = responses.flatMap((d) => (Array.isArray(d.quotes) ? d.quotes : []));
+      computed = _buildSortedMoversFromQuotes(allQuotes);
+    }
 
     if (!state.overviewMoversIndexCache) state.overviewMoversIndexCache = {};
-    state.overviewMoversIndexCache[indexVal] = { gainers: sortedGainers, losers: sortedLosers };
-    renderOverviewMovers(sortedGainers, sortedLosers);
+    state.overviewMoversIndexCache[cacheKey] = computed;
+    // Only render if user hasn't switched scopes while fetching
+    if (_getOverviewMoversCacheKey() === cacheKey) {
+      renderOverviewMovers(computed.gainers, computed.losers);
+    }
   } catch (err) {
-    console.error('Failed to fetch movers for index:', err);
-    if (container) {
-      container.innerHTML = `<div class="p-4 text-center text-xs text-rose-500 font-sans">Unable to load constituents for ${indexName}.</div>`;
+    console.error('Failed to fetch movers for scope:', scopeLabel, err);
+    if (container && _getOverviewMoversCacheKey() === cacheKey) {
+      container.textContent = '';
+      const errDiv = document.createElement('div');
+      errDiv.className = 'p-4 text-center text-xs text-rose-500 font-sans';
+      errDiv.textContent = `Unable to load movers for ${scopeLabel}.`;
+      container.appendChild(errDiv);
     }
   }
 }
@@ -12129,13 +12407,15 @@ function renderOverviewMovers(gainers, losers) {
   const list = state.overviewMoversTab === 'gainers' ? (gainers || []) : (losers || []);
 
   if (list.length === 0) {
-    const isPersonalScope = !state.overviewMoversIndex || state.overviewMoversIndex === 'watchlists';
+    const seg = state.overviewMoversSegment || 'watchlists';
+    const isPersonalScope = seg === 'watchlists' || seg === 'portfolios';
+    const noun = seg === 'portfolios' ? 'Portfolio' : 'Watchlist';
     container.innerHTML = isPersonalScope
       ? `
         <div class="py-10 px-4 text-center space-y-2 font-sans">
-          <p class="text-xs font-bold text-slate-600 dark:text-slate-300">No stocks in your Watchlists or Portfolios yet</p>
+          <p class="text-xs font-bold text-slate-600 dark:text-slate-300">No stocks in this ${noun} yet</p>
           <p class="text-[11px] text-slate-400 dark:text-slate-500 max-w-xs mx-auto leading-relaxed">
-            Add stocks to any Watchlist or Portfolio to track combined outperformers here, or pick a benchmark/sector index from the dropdown above.
+            Add stocks to your ${noun.toLowerCase()} to track intraday outperformers here, or pick a benchmark/sector index from the dropdown above.
           </p>
         </div>
       `

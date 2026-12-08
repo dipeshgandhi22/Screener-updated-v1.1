@@ -407,6 +407,175 @@
   }
 
   // ==========================================
+  // 7. In-App GitHub Code Updater (Settings)
+  // ==========================================
+  function setSettingsUpdateStatusBanner(text, tone) {
+    const el = $("settingsUpdateStatusMsg");
+    if (!el) return;
+    if (!text) {
+      el.classList.add("hidden");
+      el.textContent = "";
+      return;
+    }
+    el.textContent = text;
+    el.className = "text-[11px] font-medium px-3 py-2 rounded-xl border";
+    if (tone === "success") {
+      el.classList.add("bg-emerald-50", "dark:bg-emerald-950/40", "text-emerald-800", "dark:text-emerald-200", "border-emerald-200", "dark:border-emerald-800/60");
+    } else if (tone === "error") {
+      el.classList.add("bg-rose-50", "dark:bg-rose-950/40", "text-rose-800", "dark:text-rose-200", "border-rose-200", "dark:border-rose-800/60");
+    } else {
+      el.classList.add("bg-blue-50", "dark:bg-blue-950/40", "text-blue-800", "dark:text-blue-200", "border-blue-200", "dark:border-blue-800/60");
+    }
+  }
+
+  async function refreshSettingsCodeUpdateStatus(showCheckingBanner) {
+    const badge = $("settingsUpdateModeBadge");
+    const headline = $("settingsUpdateHeadline");
+    const meta = $("settingsUpdateMeta");
+    const applyBtn = $("settingsApplyGithubBtn");
+    const releaseLink = $("settingsGithubReleaseLink");
+    const checkBtn = $("settingsCheckGithubBtn");
+
+    if (!badge || !headline || !meta) return;
+    if (checkBtn) checkBtn.disabled = true;
+    if (showCheckingBanner) {
+      setSettingsUpdateStatusBanner("Checking GitHub repository for latest changes...", "info");
+    }
+
+    try {
+      const info = await fetchJson("/api/system/code-update/status");
+      const modeLabels = {
+        git: "Git Sync",
+        zip: "Source Sync",
+        frozen: "Standalone App",
+      };
+      badge.textContent = `${modeLabels[info.mode] || "Local"} • v${info.current_version || "1.0.0"}`;
+
+      if (info.mode === "frozen") {
+        headline.textContent = info.update_available
+          ? `New installer v${info.latest_version} available on GitHub`
+          : "Standalone desktop app is up to date";
+        meta.textContent = info.note || "Download the latest installer from GitHub Releases to upgrade.";
+        if (applyBtn) applyBtn.classList.add("hidden");
+        if (releaseLink && info.release_url && info.release_url.startsWith("https://")) {
+          releaseLink.href = info.release_url;
+          releaseLink.classList.remove("hidden");
+        }
+        if (showCheckingBanner) setSettingsUpdateStatusBanner("", "info");
+        return;
+      }
+
+      if (applyBtn) applyBtn.classList.remove("hidden");
+      if (releaseLink) releaseLink.classList.add("hidden");
+
+      if (info.error) {
+        headline.textContent = "Unable to reach GitHub right now";
+        meta.textContent = info.error;
+        if (applyBtn) applyBtn.disabled = true;
+        if (showCheckingBanner) setSettingsUpdateStatusBanner(info.error, "error");
+        return;
+      }
+
+      const localSha = info.local_sha || "not tracked yet";
+      const remoteSha = info.remote_sha || "latest";
+      const commitSnippet = info.remote_message ? ` — "${info.remote_message}"` : "";
+
+      if (info.update_available) {
+        headline.textContent = `Update available on branch "${info.branch}"`;
+        meta.textContent = `Local: ${localSha} → GitHub: ${remoteSha}${commitSnippet}`;
+        if (applyBtn) applyBtn.disabled = false;
+        if (showCheckingBanner) {
+          setSettingsUpdateStatusBanner(`New commit ${remoteSha} is ready to install from GitHub.`, "info");
+        }
+      } else {
+        headline.textContent = `Up to date on branch "${info.branch}"`;
+        meta.textContent = `Commit ${remoteSha}${commitSnippet}`;
+        if (applyBtn) applyBtn.disabled = false;
+        if (showCheckingBanner) {
+          setSettingsUpdateStatusBanner("You are already running the latest code from GitHub.", "success");
+        }
+      }
+    } catch (err) {
+      badge.textContent = "Offline";
+      headline.textContent = "Could not check GitHub updates";
+      meta.textContent = err.message || "Network error";
+      if (showCheckingBanner) setSettingsUpdateStatusBanner(meta.textContent, "error");
+    } finally {
+      if (checkBtn) checkBtn.disabled = false;
+    }
+  }
+
+  function waitForServerReconnectAndReload() {
+    let attempts = 0;
+    const maxAttempts = 40;
+    const poll = async () => {
+      attempts += 1;
+      try {
+        const resp = await fetch(`/api/system/info?_t=${Date.now()}`, { cache: "no-store" });
+        if (resp.ok) {
+          setSettingsUpdateStatusBanner("Update complete! Reloading terminal...", "success");
+          setTimeout(() => window.location.reload(), 450);
+          return;
+        }
+      } catch (_err) {
+        // Expected while server restarts
+      }
+      if (attempts < maxAttempts) {
+        setTimeout(poll, 1000);
+      } else {
+        setSettingsUpdateStatusBanner("Update installed. Please reload this page once the local server starts.", "info");
+      }
+    };
+    setTimeout(poll, 2200);
+  }
+
+  async function handleApplyGithubCodeUpdate() {
+    const applyBtn = $("settingsApplyGithubBtn");
+    const checkBtn = $("settingsCheckGithubBtn");
+    if (applyBtn) applyBtn.disabled = true;
+    if (checkBtn) checkBtn.disabled = true;
+    setSettingsUpdateStatusBanner("Downloading latest code from GitHub and checking dependencies...", "info");
+
+    try {
+      const resp = await fetch("/api/system/code-update/apply", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-IST-Action": "update",
+        },
+        body: JSON.stringify({ restart: true, auto_install_deps: true }),
+      });
+      const data = await resp.json().catch(() => ({ ok: false, error: `HTTP ${resp.status}` }));
+
+      if (!resp.ok || !data.ok) {
+        setSettingsUpdateStatusBanner(data.error || data.detail || `Update failed (HTTP ${resp.status}).`, "error");
+        if (applyBtn) applyBtn.disabled = false;
+        if (checkBtn) checkBtn.disabled = false;
+        return;
+      }
+
+      if (data.already_up_to_date || !data.updated) {
+        setSettingsUpdateStatusBanner(data.message || "Already running the latest code from GitHub.", "success");
+        await refreshSettingsCodeUpdateStatus(false);
+        return;
+      }
+
+      const depsNote = data.deps_updated ? " (dependencies updated)" : "";
+      if (data.restarting) {
+        setSettingsUpdateStatusBanner(`${data.message || "Updated from GitHub"}${depsNote} Restarting local server...`, "success");
+        waitForServerReconnectAndReload();
+      } else {
+        setSettingsUpdateStatusBanner(`${data.message || "Updated from GitHub"}${depsNote} Reloading...`, "success");
+        setTimeout(() => window.location.reload(), 800);
+      }
+    } catch (err) {
+      setSettingsUpdateStatusBanner(`Update request failed: ${err.message || err}`, "error");
+      if (applyBtn) applyBtn.disabled = false;
+      if (checkBtn) checkBtn.disabled = false;
+    }
+  }
+
+  // ==========================================
   // Event Wiring & Startup
   // ==========================================
   function bindEvents() {
@@ -540,6 +709,23 @@
 
     const quitBtn = $("quitTerminalBtn");
     if (quitBtn) quitBtn.addEventListener("click", handleQuitTerminal);
+
+    const terminalSettingsBtn = $("terminalSettingsBtn");
+    if (terminalSettingsBtn) {
+      terminalSettingsBtn.addEventListener("click", () => {
+        refreshSettingsCodeUpdateStatus(false);
+      });
+    }
+
+    const checkGithubBtn = $("settingsCheckGithubBtn");
+    if (checkGithubBtn) {
+      checkGithubBtn.addEventListener("click", () => refreshSettingsCodeUpdateStatus(true));
+    }
+
+    const applyGithubBtn = $("settingsApplyGithubBtn");
+    if (applyGithubBtn) {
+      applyGithubBtn.addEventListener("click", handleApplyGithubCodeUpdate);
+    }
   }
 
   async function initSystemUI() {

@@ -46,6 +46,30 @@ _RESULTS_CACHE: Dict[str, Any] = {"time": 0, "items": []}
 _SINGLE_RESULT_CACHE: Dict[str, tuple[float, Dict[str, Any]]] = {}
 _RESULTS_LOCK = threading.Lock()
 _IS_BACKGROUND_REFRESHING = False
+_LAST_BG_SYNC_TS: float = 0.0
+_ON_RESULTS_UPDATED_HOOK = None
+
+
+def register_results_updated_hook(callback):
+    """Register a server callback invoked whenever new quarterly results are saved."""
+    global _ON_RESULTS_UPDATED_HOOK
+    _ON_RESULTS_UPDATED_HOOK = callback
+
+
+def _notify_results_updated(new_count: int = 0):
+    """Invalidate downstream pre-serialized HTTP caches and notify server hooks when results update."""
+    try:
+        from response_cache import response_cache
+        for prefix in ("results:", "overview:", "convergence:", "pead:", "growth"):
+            response_cache.invalidate(prefix)
+    except Exception:
+        pass
+    hook = _ON_RESULTS_UPDATED_HOOK
+    if callable(hook):
+        try:
+            hook(new_count)
+        except Exception as e:
+            logger.debug(f"Results updated hook warning: {e}")
 
 EXPANDED_UNIVERSE = [
     "ADVENZYMES", "TCS", "INFY", "RELIANCE", "HDFCBANK", "ICICIBANK", "TATAMOTORS",
@@ -2832,6 +2856,7 @@ def _refresh_remaining_worker(remaining_filings: List[tuple]):
 
         chunk_size = 25
         max_to_process = min(len(remaining_filings), 2500)
+        total_new_saved = 0
         for i in range(0, max_to_process, chunk_size):
             chunk = remaining_filings[i:i+chunk_size]
             new_chunk_widgets = []
@@ -2856,6 +2881,10 @@ def _refresh_remaining_worker(remaining_filings: List[tuple]):
                     _RESULTS_CACHE["items"] = combined
                     _RESULTS_CACHE["time"] = time.time()
                     save_persisted_results(combined)
+                total_new_saved += len(new_chunk_widgets)
+                _notify_results_updated(len(new_chunk_widgets))
+        if total_new_saved > 0:
+            logger.info(f"Background quarterly results sync ingested {total_new_saved} new/updated results.")
     except (RuntimeError, Exception) as e:
         if "interpreter shutdown" not in str(e).lower():
             logger.warning(f"Error during background remaining filings ingestion: {e}")
@@ -2882,7 +2911,9 @@ def refresh_results_sync(batch_size: int = 30, days_back: int = 95) -> List[Dict
         for w in persisted:
             sym = str(w.get("symbol") or "").strip().upper()
             if sym:
-                existing_filings[sym] = str(w.get("filing_date_iso") or w.get("date") or "")
+                d_str = str(w.get("filing_date_iso") or w.get("date") or "")
+                if d_str > existing_filings.get(sym, ""):
+                    existing_filings[sym] = d_str
 
         unseen_filings = []
         seen_unseen_syms = set()
@@ -2943,6 +2974,7 @@ def refresh_results_sync(batch_size: int = 30, days_back: int = 95) -> List[Dict
                     _RESULTS_CACHE["time"] = time.time()
                     save_persisted_results(combined)
                     persisted = combined
+                _notify_results_updated(len(new_widgets))
 
             if remaining_filings and not _IS_BACKGROUND_REFRESHING:
                 _IS_BACKGROUND_REFRESHING = True
@@ -2958,15 +2990,17 @@ def refresh_results_sync(batch_size: int = 30, days_back: int = 95) -> List[Dict
         return load_persisted_results()
 
 
-def _refresh_results_worker():
+def _refresh_results_worker(days_back_override: Optional[int] = None):
     """Background worker that rapidly ingests full-universe quarterly result disclosures in parallel without blocking UI."""
-    global _IS_BACKGROUND_REFRESHING
+    global _IS_BACKGROUND_REFRESHING, _LAST_BG_SYNC_TS
     try:
+        _LAST_BG_SYNC_TS = time.time()
+        _SINGLE_RESULT_CACHE.clear()
         with _RESULTS_LOCK:
             persisted = list(_RESULTS_CACHE["items"]) if _RESULTS_CACHE["items"] else load_persisted_results()
         existing_count = len(persisted)
-        # Cover full earnings season (110 days) until broad NSE universe is populated
-        lookback_days = 110 if existing_count < 1600 else 30
+        # Cover full earnings season (110 days) until broad NSE universe is populated, else rolling 30-day window
+        lookback_days = int(days_back_override) if days_back_override else (110 if existing_count < 1600 else 30)
         all_filings = filings_service.get_all_filings(force_refresh=True, days_back=lookback_days)
         results_filings = [f for f in all_filings if _is_genuine_financial_result_filing(f)]
 
@@ -2974,7 +3008,9 @@ def _refresh_results_worker():
         for w in persisted:
             sym = str(w.get("symbol") or "").strip().upper()
             if sym:
-                existing_filings[sym] = str(w.get("filing_date_iso") or w.get("date") or "")
+                d_str = str(w.get("filing_date_iso") or w.get("date") or "")
+                if d_str > existing_filings.get(sym, ""):
+                    existing_filings[sym] = d_str
 
         unseen_filings = []
         seen_unseen_syms = set()
@@ -2992,7 +3028,7 @@ def _refresh_results_worker():
                 seen_unseen_syms.add(sym)
                 existing_filings[sym] = f_iso
 
-        # Also queue any active ALL_NSE_EQ symbols that have fundamentals in terminal.db but haven't been extracted yet
+        # Prioritize Nifty 500 and ALL_NSE_EQ equities first
         try:
             with closing(get_db_connection()) as conn:
                 nifty_set = set(db.get_universe_symbols(conn, "NIFTY_500"))
@@ -3003,11 +3039,32 @@ def _refresh_results_worker():
         unseen_filings.sort(key=lambda item: (0 if item[0] in nifty_set else (1 if item[0] in nse_eq_set else 2)))
 
         if unseen_filings:
+            logger.info(f"Auto-refresh discovered {len(unseen_filings)} unseen/newer quarterly result filings (lookback={lookback_days}d).")
             _refresh_remaining_worker(unseen_filings)
+        else:
+            with _RESULTS_LOCK:
+                _RESULTS_CACHE["time"] = time.time()
     except Exception as e:
         logger.warning(f"Error during background results ingestion: {e}")
     finally:
         _IS_BACKGROUND_REFRESHING = False
+
+
+def trigger_background_results_refresh(days_back: Optional[int] = None, force: bool = False) -> bool:
+    """
+    Safely launches a non-blocking background quarterly results sync if one isn't already running.
+    Coalesces concurrent calls and enforces a minimum 15-minute cooldown unless force=True.
+    """
+    global _IS_BACKGROUND_REFRESHING
+    now = time.time()
+    with _RESULTS_LOCK:
+        if _IS_BACKGROUND_REFRESHING:
+            return False
+        if not force and _LAST_BG_SYNC_TS > 0 and (now - _LAST_BG_SYNC_TS) < 900:
+            return False
+        _IS_BACKGROUND_REFRESHING = True
+    threading.Thread(target=_refresh_results_worker, args=(days_back,), daemon=True).start()
+    return True
 
 
 def get_latest_filing_date_for_symbol(symbol: str) -> Optional[float]:
@@ -3046,11 +3103,10 @@ def get_recent_results_widgets(limit: int = 5000, force_refresh: bool = False) -
             threading.Thread(target=_refresh_results_worker, daemon=True).start()
         return items[:limit]
 
-    # 2. Check in-memory cache (Instant < 5ms); kick off full-universe backfill if still sparse
-    if _RESULTS_CACHE["items"] and (now - _RESULTS_CACHE["time"]) < 3600:
-        if len(_RESULTS_CACHE["items"]) < 1500 and not _IS_BACKGROUND_REFRESHING:
-            _IS_BACKGROUND_REFRESHING = True
-            threading.Thread(target=_refresh_results_worker, daemon=True).start()
+    # 2. Check in-memory cache (Instant < 5ms); kick off non-blocking background refresh every 30 min or if sparse
+    if _RESULTS_CACHE["items"] and (now - _RESULTS_CACHE["time"]) < 1800:
+        if (len(_RESULTS_CACHE["items"]) < 1500 or (now - _LAST_BG_SYNC_TS) >= 1800) and not _IS_BACKGROUND_REFRESHING:
+            trigger_background_results_refresh(force=len(_RESULTS_CACHE["items"]) < 1500)
         return _RESULTS_CACHE["items"][:limit]
 
     # 3. Check local disk persistence
@@ -3061,11 +3117,9 @@ def get_recent_results_widgets(limit: int = 5000, force_refresh: bool = False) -
             _RESULTS_CACHE["items"] = persisted
             _RESULTS_CACHE["time"] = now
 
-        # Trigger background full-universe sync if sparse or cache was older than 300s
-        if (len(persisted) < 1500 or (now - prev_cache_time) >= 300) and not _IS_BACKGROUND_REFRESHING:
-            _IS_BACKGROUND_REFRESHING = True
-            t = threading.Thread(target=_refresh_results_worker, daemon=True)
-            t.start()
+        # Trigger background full-universe sync if sparse or stale (>= 15 min since last background sync)
+        if (len(persisted) < 1500 or (now - _LAST_BG_SYNC_TS) >= 900 or (now - prev_cache_time) >= 300) and not _IS_BACKGROUND_REFRESHING:
+            trigger_background_results_refresh(force=True)
 
         return persisted[:limit]
 

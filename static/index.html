@@ -9,14 +9,15 @@
     content="Personal Indian stock market terminal. Watchlists, real-time NSE/BSE corporate filings, and full fundamental screener powered by yfinance.">
 
   <!-- Progressive Web App & Native Standalone App Support -->
-  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="manifest" href="/manifest.webmanifest?v=3">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="IST Terminal">
-  <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png">
-  <link rel="icon" type="image/svg+xml" href="/static/icon.svg">
-  <link rel="icon" type="image/png" sizes="192x192" href="/static/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=3">
+  <link rel="icon" href="/favicon.ico?v=3" sizes="any">
+  <link rel="icon" type="image/png" sizes="192x192" href="/static/icon-192.png?v=3">
+  <link rel="icon" type="image/png" sizes="512x512" href="/static/icon-512.png?v=3">
   <meta name="theme-color" content="#0f172a">
 
   <!-- Google Fonts -->
@@ -120,10 +121,8 @@
       <!-- Drawer Header -->
       <div class="p-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
         <div class="flex items-center gap-2.5">
-          <div
-            class="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center text-white font-black text-lg shadow-md shadow-blue-500/25">
-            ₹
-          </div>
+          <img src="/static/icon-192.png?v=3" alt="Indian Stock Terminal"
+            class="w-9 h-9 rounded-xl shadow-md shadow-blue-500/25 border border-slate-200/70 dark:border-slate-700/80 object-cover shrink-0">
           <div>
             <div class="font-extrabold text-sm tracking-tight text-slate-900 dark:text-white flex items-center gap-1.5">
               <span>Screener</span>
@@ -343,10 +342,8 @@
 
           <!-- Logo -->
           <a href="#" id="brandLogoBtn" class="flex items-center gap-2.5 flex-shrink-0 group">
-            <div
-              class="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-700 to-indigo-600 flex items-center justify-center text-white font-bold shadow-md shadow-blue-500/20 group-hover:scale-105 transition-transform">
-              <span class="text-xl leading-none">₹</span>
-            </div>
+            <img src="/static/icon-192.png?v=3" alt="Indian Stock Terminal"
+              class="w-9 h-9 rounded-xl shadow-md shadow-blue-500/20 border border-slate-200/70 dark:border-slate-700/80 object-cover group-hover:scale-105 transition-transform shrink-0">
             <div>
               <div
                 class="text-base font-extrabold tracking-tight text-slate-900 dark:text-white flex items-center gap-1.5 leading-none">
@@ -1134,24 +1131,11 @@
             </button>
           </div>
 
-          <!-- Consensus Radar Control Bar: Quick Signal Filters + Search (Matches Gainers/Losers Layout) -->
-          <div class="flex items-center gap-2">
-            <div
-              class="flex items-center gap-1 bg-slate-100 dark:bg-slate-800/80 p-0.5 rounded-lg text-[10px] font-bold">
-              <button id="overviewRadarFilterAll" onclick="setOverviewRadarFilter('all')"
-                class="px-2 py-0.5 rounded-md bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-400 shadow-xs cursor-pointer">All</button>
-              <button id="overviewRadarFilterGt4" onclick="setOverviewRadarFilter('gt4')"
-                class="px-2 py-0.5 rounded-md text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:white cursor-pointer">&ge;
-                4</button>
-              <button id="overviewRadarFilterGt3" onclick="setOverviewRadarFilter('gt3')"
-                class="px-2 py-0.5 rounded-md text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:white cursor-pointer">&ge;
-                3</button>
-            </div>
-            <div class="relative flex-1">
-              <input id="overviewRadarSearchInput" type="text" oninput="handleOverviewRadarSearch(this.value)"
-                placeholder="Search signals..."
-                class="w-full text-[11px] bg-slate-50 dark:bg-slate-800/60 text-slate-800 dark:text-slate-200 placeholder-slate-400 border border-slate-200 dark:border-slate-700/80 rounded-lg px-2.5 py-1 focus:outline-none focus:ring-1 focus:ring-indigo-500 font-sans" />
-            </div>
+          <!-- Consensus Radar Search Bar -->
+          <div class="relative">
+            <input id="overviewRadarSearchInput" type="text" oninput="handleOverviewRadarSearch(this.value)"
+              placeholder="Search signals..."
+              class="w-full text-[11px] bg-slate-50 dark:bg-slate-800/60 text-slate-800 dark:text-slate-200 placeholder-slate-400 border border-slate-200 dark:border-slate-700/80 rounded-lg px-2.5 py-1 focus:outline-none focus:ring-1 focus:ring-indigo-500 font-sans" />
           </div>
 
           <!-- Consensus Radar List Container -->
@@ -1179,24 +1163,11 @@
             </span>
           </div>
 
-          <!-- Gainers Control Bar: Quick Filters + Instant Search -->
-          <div class="flex items-center gap-2">
-            <div
-              class="flex items-center gap-1 bg-slate-100 dark:bg-slate-800/80 p-0.5 rounded-lg text-[10px] font-bold shrink-0">
-              <button id="overviewGainersFilterAll" onclick="setOverviewGainersFilter('all')"
-                class="px-2 py-0.5 rounded-md bg-white dark:bg-slate-700 text-emerald-600 dark:text-emerald-400 shadow-xs cursor-pointer whitespace-nowrap">All</button>
-              <button id="overviewGainersFilterTop20" onclick="setOverviewGainersFilter('top20')"
-                class="px-2 py-0.5 rounded-md text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white cursor-pointer whitespace-nowrap">Top 20</button>
-              <button id="overviewGainersFilterTop50" onclick="setOverviewGainersFilter('top50')"
-                class="px-2 py-0.5 rounded-md text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white cursor-pointer whitespace-nowrap">Top 50</button>
-              <button id="overviewGainersFilter5Pct" onclick="setOverviewGainersFilter('gt5')"
-                class="px-2 py-0.5 rounded-md text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white cursor-pointer whitespace-nowrap">&gt;5%</button>
-            </div>
-            <div class="relative flex-1">
-              <input id="overviewGainersSearchInput" type="text" oninput="handleOverviewGainersSearch(this.value)"
-                placeholder="Search gainers..."
-                class="w-full text-[11px] bg-slate-50 dark:bg-slate-800/60 text-slate-800 dark:text-slate-200 placeholder-slate-400 border border-slate-200 dark:border-slate-700/80 rounded-lg px-2.5 py-1 focus:outline-none focus:ring-1 focus:ring-emerald-500 font-sans" />
-            </div>
+          <!-- Gainers Instant Search Bar -->
+          <div class="relative">
+            <input id="overviewGainersSearchInput" type="text" oninput="handleOverviewGainersSearch(this.value)"
+              placeholder="Search gainers..."
+              class="w-full text-[11px] bg-slate-50 dark:bg-slate-800/60 text-slate-800 dark:text-slate-200 placeholder-slate-400 border border-slate-200 dark:border-slate-700/80 rounded-lg px-2.5 py-1 focus:outline-none focus:ring-1 focus:ring-emerald-500 font-sans" />
           </div>
 
           <!-- Gainers Bars Container (Scrollable listing all stocks) -->
@@ -1224,24 +1195,11 @@
             </span>
           </div>
 
-          <!-- Losers Control Bar: Quick Filters + Instant Search -->
-          <div class="flex items-center gap-2">
-            <div
-              class="flex items-center gap-1 bg-slate-100 dark:bg-slate-800/80 p-0.5 rounded-lg text-[10px] font-bold shrink-0">
-              <button id="overviewLosersFilterAll" onclick="setOverviewLosersFilter('all')"
-                class="px-2 py-0.5 rounded-md bg-white dark:bg-slate-700 text-rose-600 dark:text-rose-400 shadow-xs cursor-pointer whitespace-nowrap">All</button>
-              <button id="overviewLosersFilterTop20" onclick="setOverviewLosersFilter('top20')"
-                class="px-2 py-0.5 rounded-md text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white cursor-pointer whitespace-nowrap">Top 20</button>
-              <button id="overviewLosersFilterTop50" onclick="setOverviewLosersFilter('top50')"
-                class="px-2 py-0.5 rounded-md text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white cursor-pointer whitespace-nowrap">Top 50</button>
-              <button id="overviewLosersFilter3Pct" onclick="setOverviewLosersFilter('lt3')"
-                class="px-2 py-0.5 rounded-md text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white cursor-pointer whitespace-nowrap">&lt;-3%</button>
-            </div>
-            <div class="relative flex-1">
-              <input id="overviewLosersSearchInput" type="text" oninput="handleOverviewLosersSearch(this.value)"
-                placeholder="Search losers..."
-                class="w-full text-[11px] bg-slate-50 dark:bg-slate-800/60 text-slate-800 dark:text-slate-200 placeholder-slate-400 border border-slate-200 dark:border-slate-700/80 rounded-lg px-2.5 py-1 focus:outline-none focus:ring-1 focus:ring-rose-500 font-sans" />
-            </div>
+          <!-- Losers Instant Search Bar -->
+          <div class="relative">
+            <input id="overviewLosersSearchInput" type="text" oninput="handleOverviewLosersSearch(this.value)"
+              placeholder="Search losers..."
+              class="w-full text-[11px] bg-slate-50 dark:bg-slate-800/60 text-slate-800 dark:text-slate-200 placeholder-slate-400 border border-slate-200 dark:border-slate-700/80 rounded-lg px-2.5 py-1 focus:outline-none focus:ring-1 focus:ring-rose-500 font-sans" />
           </div>
 
           <!-- Losers Bars Container (Scrollable listing all stocks) -->
@@ -1332,62 +1290,80 @@
 
         <!-- Right: Top Movers Widget (Gainers & Losers) (6 cols) -->
         <div id="overviewMoversCard"
-          class="lg:col-span-6 bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4 flex flex-col justify-between">
-          <div>
-            <div class="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800 gap-2">
-              <div class="flex items-center gap-2.5">
+          class="lg:col-span-6 bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3 flex flex-col justify-between">
+          <div class="space-y-2.5">
+            <!-- Header Row: Title + Gainers/Losers Toggle -->
+            <div class="flex items-center justify-between pb-2.5 border-b border-slate-100 dark:border-slate-800 gap-2">
+              <div class="flex items-center gap-2.5 min-w-0">
                 <div
                   class="w-8 h-8 rounded-xl bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
                   <i data-lucide="trending-up" class="w-4 h-4"></i>
                 </div>
-                <div>
+                <div class="min-w-0">
                   <h3 class="font-extrabold text-sm text-slate-900 dark:text-white">Market Outperformers</h3>
-                  <p id="overviewMoversSubtitle" class="text-[11px] text-slate-400">Top intraday gainers &amp; laggards
-                    across Watchlists &amp; Portfolios</p>
+                  <p id="overviewMoversSubtitle" class="text-[11px] text-slate-400 truncate">Top intraday gainers &amp; laggards across Watchlists</p>
                 </div>
               </div>
 
-              <div class="flex items-center gap-2">
-                <!-- Index Selector Dropdown -->
-                <select id="overviewMoversIndexSelect"
-                  class="text-xs bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 font-semibold focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer">
-                  <option value="watchlists">Watchlist &amp; Portfolio</option>
-                  <optgroup label="Broad Benchmarks">
-                    <option value="^NSEI">NIFTY 50</option>
-                    <option value="^NSEBANK">NIFTY BANK</option>
-                    <option value="NIFTY_MIDCAP_100.NS">NIFTY MIDCAP 100</option>
-                    <option value="BSE-100.BO">BSE 100</option>
-                    <option value="BSE-500.BO">BSE 500</option>
-                    <option value="^BSESN">BSE SENSEX</option>
-                  </optgroup>
-                  <optgroup label="Sectors">
-                    <option value="^CNXIT">NIFTY IT</option>
-                    <option value="^CNXAUTO">NIFTY AUTO</option>
-                    <option value="^CNXPHARMA">NIFTY PHARMA</option>
-                    <option value="^CNXFMCG">NIFTY FMCG</option>
-                    <option value="^CNXMETAL">NIFTY METAL</option>
-                    <option value="^CNXENERGY">NIFTY ENERGY</option>
-                    <option value="^CNXINFRA">NIFTY INFRA</option>
-                    <option value="NIFTY_FIN_SERVICE.NS">NIFTY FIN SERVICE</option>
-                    <option value="BSE-REALTY.BO">BSE REALTY</option>
-                    <option value="BSE-POWER.BO">BSE POWER</option>
-                    <option value="BSE-PSU.BO">BSE PSU</option>
-                  </optgroup>
-                </select>
-
-                <!-- Subtab toggle: Gainers vs Losers -->
-                <div
-                  class="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg text-xs font-semibold shrink-0">
-                  <button id="overviewTabGainersBtn"
-                    class="px-2 py-0.5 rounded-md bg-white dark:bg-slate-700 text-emerald-600 dark:text-emerald-400 shadow-sm transition-all cursor-pointer">Gainers</button>
-                  <button id="overviewTabLosersBtn"
-                    class="px-2 py-0.5 rounded-md text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white transition-all cursor-pointer">Losers</button>
-                </div>
+              <!-- Subtab toggle: Gainers vs Losers -->
+              <div
+                class="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg text-xs font-semibold shrink-0">
+                <button id="overviewTabGainersBtn" type="button"
+                  class="px-2.5 py-1 rounded-md bg-white dark:bg-slate-700 text-emerald-600 dark:text-emerald-400 shadow-sm transition-all cursor-pointer">Gainers</button>
+                <button id="overviewTabLosersBtn" type="button"
+                  class="px-2.5 py-1 rounded-md text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white transition-all cursor-pointer">Losers</button>
               </div>
             </div>
 
+            <!-- Tier 1 Controls: Separate Watchlists & Portfolios Segment Pills + Indexes Dropdown -->
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="inline-flex items-center gap-1 bg-slate-100 dark:bg-slate-800/90 p-0.5 rounded-xl text-[11px] font-bold">
+                <button id="overviewMoversSegWatchlists" type="button"
+                  class="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-xs transition-all cursor-pointer">
+                  Watchlists
+                </button>
+                <button id="overviewMoversSegPortfolios" type="button"
+                  class="px-2.5 py-1 rounded-lg text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white transition-all cursor-pointer">
+                  Portfolios
+                </button>
+              </div>
+
+              <!-- Indexes Dropdown -->
+              <select id="overviewMoversIndexSelect" aria-label="Filter Market Outperformers by Index"
+                class="text-[11px] bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-1.5 font-semibold focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer max-w-[190px]">
+                <option value="">Indexes ▾</option>
+                <optgroup label="Broad Benchmarks">
+                  <option value="^NSEI">NIFTY 50</option>
+                  <option value="^NSEBANK">NIFTY BANK</option>
+                  <option value="NIFTY_MIDCAP_100.NS">NIFTY MIDCAP 100</option>
+                  <option value="BSE-100.BO">BSE 100</option>
+                  <option value="BSE-500.BO">BSE 500</option>
+                  <option value="^BSESN">BSE SENSEX</option>
+                </optgroup>
+                <optgroup label="Sectors">
+                  <option value="^CNXIT">NIFTY IT</option>
+                  <option value="^CNXAUTO">NIFTY AUTO</option>
+                  <option value="^CNXPHARMA">NIFTY PHARMA</option>
+                  <option value="^CNXFMCG">NIFTY FMCG</option>
+                  <option value="^CNXMETAL">NIFTY METAL</option>
+                  <option value="^CNXENERGY">NIFTY ENERGY</option>
+                  <option value="^CNXINFRA">NIFTY INFRA</option>
+                  <option value="NIFTY_FIN_SERVICE.NS">NIFTY FIN SERVICE</option>
+                  <option value="BSE-REALTY.BO">BSE REALTY</option>
+                  <option value="BSE-POWER.BO">BSE POWER</option>
+                  <option value="BSE-PSU.BO">BSE PSU</option>
+                </optgroup>
+              </select>
+            </div>
+
+            <!-- Tier 2 Controls: Individual Watchlist / Portfolio Pills (Contextual to active segment) -->
+            <div id="overviewMoversSubFilterRow"
+              class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              <!-- Dynamically populated per-watchlist or per-portfolio pills -->
+            </div>
+
             <!-- Movers List -->
-            <div id="overviewMoversContainer" class="space-y-2 mt-2 h-[300px] max-h-[300px] overflow-y-auto pr-1 custom-scrollbar">
+            <div id="overviewMoversContainer" class="space-y-2 h-[275px] max-h-[275px] overflow-y-auto pr-1 custom-scrollbar">
               <!-- Dynamically populated -->
             </div>
           </div>
@@ -8205,8 +8181,8 @@
       class="bg-white dark:bg-slate-900 rounded-2xl p-6 border border-slate-200 dark:border-slate-800 max-w-xl w-full max-h-[90vh] overflow-y-auto shadow-2xl space-y-4">
       <div class="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
         <div class="flex items-center gap-3">
-          <img src="/static/icon-192.png" alt="App Icon"
-            class="w-9 h-9 rounded-xl shadow-md border border-slate-200 dark:border-slate-700">
+          <img src="/static/icon-192.png?v=3" alt="Indian Stock Terminal"
+            class="w-9 h-9 rounded-xl shadow-md border border-slate-200 dark:border-slate-700 object-cover shrink-0">
           <div>
             <h3 id="installAppModalTitle" class="text-base font-bold text-slate-900 dark:text-white">Install Indian Stock Terminal (100% On-Device)</h3>
             <p class="text-[11px] text-slate-500 dark:text-slate-400">Zero hosted server — all data &amp; watchlists stay locally on your device</p>
@@ -8956,21 +8932,19 @@
   <!-- TERMINAL SETTINGS & HOMESCREEN MODAL       -->
   <!-- ========================================== -->
   <div id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle"
-    class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[110] hidden flex items-center justify-center p-4">
+    class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[110] hidden flex items-center justify-center p-4 overflow-y-auto">
     <div
-      class="bg-white dark:bg-slate-900 rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-6 transform transition-all"
+      class="bg-white dark:bg-slate-900 rounded-3xl max-w-lg w-full max-h-[90dvh] flex flex-col shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden my-auto transform transition-all"
       onclick="event.stopPropagation()">
       <!-- Modal Header -->
-      <div class="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
+      <div class="flex items-center justify-between p-6 pb-4 border-b border-slate-100 dark:border-slate-800 shrink-0">
         <div class="flex items-center gap-2.5">
-          <div
-            class="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-md shadow-blue-500/25">
-            <i data-lucide="sliders" class="w-5 h-5"></i>
-          </div>
+          <img src="/static/icon-192.png?v=3" alt="Indian Stock Terminal"
+            class="w-9 h-9 rounded-xl shadow-md shadow-blue-500/25 border border-slate-200/70 dark:border-slate-700/80 object-cover shrink-0">
           <div>
             <h3 id="settingsModalTitle" class="font-extrabold text-base text-slate-900 dark:text-white">Terminal
               Settings</h3>
-            <p class="text-xs text-slate-400">Personalize your screener experience and default homescreen</p>
+            <p class="text-xs text-slate-400">Personalize your terminal, default view, and GitHub updates</p>
           </div>
         </div>
         <button id="closeSettingsModalBtn" aria-label="Close settings modal"
@@ -8979,15 +8953,15 @@
         </button>
       </div>
 
-      <!-- Settings Content -->
-      <div class="space-y-5">
+      <!-- Settings Content (Scrollable) -->
+      <div class="p-6 py-5 overflow-y-auto flex-1 space-y-5">
         <!-- Choose Homescreen -->
         <div class="space-y-3">
           <div class="flex items-center justify-between">
             <label class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Choose Default
               Homescreen</label>
             <span id="activeHomescreenBadge"
-              class="text-[11px] font-bold px-2 py-0.5 rounded-md bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-300">Watchlists</span>
+              class="text-[11px] font-bold px-2 py-0.5 rounded-md bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-300">Overview Dashboard</span>
           </div>
           <p class="text-xs text-slate-400">Select which dashboard opens automatically on startup or when clicking the
             terminal logo:</p>
@@ -8995,7 +8969,7 @@
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5" id="homescreenOptionsGrid">
             <!-- Option 0: Overview Dashboard -->
             <button type="button" data-homescreen="overview"
-              class="homescreen-card text-left p-3.5 rounded-2xl border transition-all flex items-start gap-3 border-slate-200 dark:border-slate-800 hover:border-blue-400 sm:col-span-2">
+              class="homescreen-card text-left p-3.5 rounded-2xl border transition-all flex items-start gap-3 border-blue-600 bg-blue-50/50 dark:bg-blue-950/20 sm:col-span-2">
               <div
                 class="w-8 h-8 rounded-xl bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400 flex items-center justify-center flex-shrink-0 mt-0.5">
                 <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
@@ -9003,8 +8977,7 @@
               <div class="flex-1 min-w-0">
                 <div class="font-bold text-xs text-slate-900 dark:text-white flex items-center justify-between">
                   <span>Overview Dashboard (Executive Hub)</span>
-                  <span
-                    class="homescreen-radio-dot w-2.5 h-2.5 rounded-full bg-transparent border border-slate-300 dark:border-slate-600"></span>
+                  <span class="homescreen-radio-dot w-2.5 h-2.5 rounded-full bg-blue-600"></span>
                 </div>
                 <div class="text-[10px] text-slate-400 mt-0.5 leading-snug">Executive multi-widget summary across
                   benchmarks, watchlists, deals &amp; filings</div>
@@ -9013,7 +8986,7 @@
 
             <!-- Option 1: Watchlists -->
             <button type="button" data-homescreen="watchlist"
-              class="homescreen-card text-left p-3.5 rounded-2xl border transition-all flex items-start gap-3 border-blue-600 bg-blue-50/50 dark:bg-blue-950/20">
+              class="homescreen-card text-left p-3.5 rounded-2xl border transition-all flex items-start gap-3 border-slate-200 dark:border-slate-800 hover:border-blue-400">
               <div
                 class="w-8 h-8 rounded-xl bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400 flex items-center justify-center flex-shrink-0 mt-0.5">
                 <i data-lucide="layout-grid" class="w-4 h-4"></i>
@@ -9021,7 +8994,8 @@
               <div class="flex-1 min-w-0">
                 <div class="font-bold text-xs text-slate-900 dark:text-white flex items-center justify-between">
                   <span>Watchlists</span>
-                  <span class="homescreen-radio-dot w-2.5 h-2.5 rounded-full bg-blue-600"></span>
+                  <span
+                    class="homescreen-radio-dot w-2.5 h-2.5 rounded-full bg-transparent border border-slate-300 dark:border-slate-600"></span>
                 </div>
                 <div class="text-[10px] text-slate-400 mt-0.5 leading-snug">Personal portfolios &amp; live quotes</div>
               </div>
@@ -9149,17 +9123,64 @@
             </label>
           </div>
         </div>
+
+        <!-- GitHub Code Updates Section -->
+        <div class="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
+          <div class="flex items-center justify-between">
+            <label class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">App Updates (GitHub)</label>
+            <span id="settingsUpdateModeBadge"
+              class="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">Checking...</span>
+          </div>
+
+          <div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/70 space-y-3">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div id="settingsUpdateHeadline" class="text-xs font-bold text-slate-900 dark:text-white">
+                  Pull latest code directly from GitHub
+                </div>
+                <div id="settingsUpdateMeta" class="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-0.5 break-words">
+                  Click "Check GitHub" to compare your local install with the latest commit.
+                </div>
+              </div>
+            </div>
+
+            <div id="settingsUpdateStatusMsg"
+              class="hidden text-[11px] font-medium px-3 py-2 rounded-xl border"></div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" id="settingsCheckGithubBtn"
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-700 hover:bg-slate-100 dark:hover:bg-slate-600 border border-slate-200 dark:border-slate-600 text-slate-700 dark:text-slate-100 text-xs font-bold transition-colors cursor-pointer">
+                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                <span>Check GitHub</span>
+              </button>
+              <button type="button" id="settingsApplyGithubBtn"
+                class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold shadow-sm transition-colors cursor-pointer">
+                <i data-lucide="download-cloud" class="w-3.5 h-3.5"></i>
+                <span>Update &amp; Restart</span>
+              </button>
+              <a id="settingsGithubReleaseLink" href="#" target="_blank" rel="noopener noreferrer"
+                class="hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors">
+                <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+                <span>Download Installer</span>
+              </a>
+            </div>
+
+            <p class="text-[10px] text-slate-400 leading-relaxed">
+              Safely updates app code and Python requirements from the official repository while preserving all local watchlists, portfolios, and market data.
+            </p>
+          </div>
+        </div>
       </div>
 
       <!-- Modal Footer -->
-      <div class="pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
+      <div class="p-4 px-6 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/90 flex items-center justify-between shrink-0">
         <button id="modalClearCacheBtn"
-          class="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors">
+          class="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors cursor-pointer">
           <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
           <span>Clear Cache &amp; Reset</span>
         </button>
         <button id="saveSettingsDoneBtn"
-          class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-md shadow-blue-500/20 transition-all">
+          class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-md shadow-blue-500/20 transition-all cursor-pointer">
           Done
         </button>
       </div>
@@ -9290,10 +9311,8 @@
       onclick="event.stopPropagation()">
       <div class="flex items-start justify-between gap-3 p-5 sm:p-6 pb-4 border-b border-slate-100 dark:border-slate-800 shrink-0">
         <div class="flex items-center gap-3">
-          <div
-            class="w-10 h-10 rounded-2xl bg-gradient-to-tr from-blue-700 to-indigo-600 flex items-center justify-center text-white font-black text-lg shadow-md shadow-blue-500/25 shrink-0">
-            ₹
-          </div>
+          <img src="/static/icon-192.png?v=3" alt="Indian Stock Terminal"
+            class="w-10 h-10 rounded-2xl shadow-md shadow-blue-500/25 border border-slate-200/70 dark:border-slate-700/80 object-cover shrink-0">
           <div>
             <h2 id="systemDisclaimerTitle" class="font-extrabold text-lg text-slate-900 dark:text-white">
               Indian Stock Terminal
@@ -9504,11 +9523,11 @@
   </div>
 
   <!-- App Javascript with cache buster -->
-  <script src="/static/app.js?v=4.9.3"></script>
+  <script src="/static/app.js?v=4.9.6"></script>
   <!-- Modular Native ES Modules -->
   <script type="module" src="/static/js/main.js?v=4.0.0"></script>
   <!-- System UI (Disclaimer, MCP, Update Banner, Diagnostics, Shutdown) -->
-  <script src="/static/js/system_ui.js?v=1.1.0"></script>
+  <script src="/static/js/system_ui.js?v=1.2.0"></script>
 </body>
 
 </html>

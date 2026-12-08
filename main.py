@@ -134,9 +134,24 @@ STATIC_DIR = str(get_bundle_path("static"))
 _MARKET_LOOP_RUNNING = True
 
 async def _realtime_market_loop():
-    logger.info("Starting investor market synchronization background loop (15-minute interval).")
+    logger.info("Starting investor market synchronization background loop (15-minute interval + 30-minute quarterly results sync).")
     eod_done_date = None
+    last_results_sync_ts = 0.0
     loop = asyncio.get_running_loop()
+
+    # Register hook so whenever quarterly results ingest new filings, downstream Overview & analytics refresh cleanly
+    try:
+        import results_service
+        def _on_results_updated(new_count: int = 0):
+            if new_count > 0:
+                logger.info(f"Quarterly results updated (+{new_count} items); scheduling background Overview snapshot refresh.")
+                try:
+                    _queue_overview_refresh(force_refresh=False)
+                except Exception:
+                    pass
+        results_service.register_results_updated_hook(_on_results_updated)
+    except Exception as e:
+        logger.debug(f"Results hook registration warning: {e}")
 
     # Initial snapshot warmup & market data reconciliation if behind
     try:
@@ -164,12 +179,35 @@ async def _realtime_market_loop():
     except Exception as e:
         logger.debug(f"Initial universe snapshot refresh: {e}")
 
+    # Kick off initial non-blocking quarterly results auto-sync so freshly announced earnings populate immediately
+    try:
+        import sync_pipeline
+        if sync_pipeline.get_bootstrap_status().get("state") != "running":
+            import results_service
+            results_service.trigger_background_results_refresh(force=True)
+            last_results_sync_ts = time.time()
+    except Exception as e:
+        logger.debug(f"Initial quarterly results auto-sync: {e}")
+
     while _MARKET_LOOP_RUNNING:
         try:
             from zoneinfo import ZoneInfo
             mkt_status = get_market_status()
             now_dt = datetime.now(ZoneInfo("Asia/Kolkata"))
             today_str = now_dt.strftime("%Y-%m-%d")
+
+            # Auto-refresh quarterly results every 30 minutes during active IST market & post-market filing hours (08:00-23:00 IST)
+            now_epoch = time.time()
+            if 8 <= now_dt.hour <= 23 and (now_epoch - last_results_sync_ts) >= 1800:
+                try:
+                    import sync_pipeline
+                    if sync_pipeline.get_bootstrap_status().get("state") != "running":
+                        import results_service
+                        if results_service.trigger_background_results_refresh():
+                            logger.info("Scheduled 30-minute background quarterly results auto-refresh triggered.")
+                        last_results_sync_ts = now_epoch
+                except Exception as e:
+                    logger.debug(f"Scheduled quarterly results auto-sync warning: {e}")
 
             if mkt_status["is_open"]:
                 eod_done_date = None
@@ -193,6 +231,12 @@ async def _realtime_market_loop():
                         await loop.run_in_executor(None, overview_visuals_service.sync_eod_sector_movements, True)
                     except Exception as e:
                         logger.debug(f"EOD sector movement sync: {e}")
+                    try:
+                        import results_service
+                        results_service.trigger_background_results_refresh(force=True)
+                        last_results_sync_ts = time.time()
+                    except Exception as e:
+                        logger.debug(f"EOD quarterly results sync: {e}")
                     response_cache.invalidate()
                     eod_done_date = today_str
                 await asyncio.sleep(60.0)
@@ -2328,10 +2372,101 @@ def update_system_prefs(payload: SystemPrefsUpdate):
     return user_prefs.save_prefs(updates)
 
 
+class CodeUpdateApplyRequest(BaseModel):
+    branch: Optional[str] = None
+    restart: bool = True
+    auto_install_deps: bool = True
+
+
+def _is_local_client_request(request: Request) -> bool:
+    """Allow privileged local code-update mutations only from loopback addresses."""
+    host = (request.client.host if request.client else "") or ""
+    if host in ("127.0.0.1", "::1", "localhost", "::ffff:127.0.0.1"):
+        return True
+    return False
+
+
+def _trigger_process_restart() -> None:
+    """Cleanly spawn a fresh replacement server instance after releasing port 3000."""
+    import subprocess
+    time.sleep(0.9)
+    try:
+        launcher_code = (
+            "import time, subprocess, sys; "
+            "time.sleep(1.2); "
+            "subprocess.Popen(sys.argv[1:])"
+        )
+        cmd = [sys.executable, "-c", launcher_code, sys.executable, *sys.argv]
+        kwargs: Dict[str, Any] = {"cwd": os.getcwd()}
+        if sys.platform == "win32":
+            kwargs["creationflags"] = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        else:
+            kwargs["start_new_session"] = True
+        subprocess.Popen(cmd, **kwargs)
+    except Exception as exc:
+        logger.warning("Could not spawn replacement server process during restart: %s", exc)
+    _trigger_process_shutdown()
+
+
 @app.get("/api/system/update-check")
 def check_system_updates(force: bool = Query(False, description="Bypass 24h update check cache")):
     """Check GitHub Releases API for newer versions with 24h cache and offline fallback."""
     return system_service.check_github_update(force=force)
+
+
+@app.get("/api/system/code-update/status")
+def get_code_update_status_endpoint(branch: Optional[str] = Query(None, max_length=64)):
+    """Check whether newer application code is available on the configured GitHub repository."""
+    try:
+        return system_service.get_code_update_status(branch=branch)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+def _is_trusted_local_origin(request: Request) -> bool:
+    """Verify Origin/Referer (when present) matches localhost/loopback or the request Host."""
+    from urllib.parse import urlparse
+    allowed_hosts = {"127.0.0.1", "::1", "localhost"}
+    req_host = (request.headers.get("host") or "").split(":")[0].strip().lower()
+    if req_host:
+        allowed_hosts.add(req_host)
+    for hdr in ("origin", "referer"):
+        val = (request.headers.get(hdr) or "").strip()
+        if not val:
+            continue
+        parsed = urlparse(val)
+        hdr_host = (parsed.hostname or "").strip().lower()
+        if hdr_host not in allowed_hosts:
+            return False
+    return True
+
+
+@app.post("/api/system/code-update/apply")
+def apply_code_update_endpoint(request: Request, payload: Optional[CodeUpdateApplyRequest] = None):
+    """
+    Pull the latest code directly from the configured official GitHub repository.
+    Restricted strictly to loopback clients with same-origin verification and X-IST-Action header.
+    """
+    if not _is_local_client_request(request) or not _is_trusted_local_origin(request):
+        raise HTTPException(status_code=403, detail="In-app code updates are only allowed from localhost.")
+    if (request.headers.get("x-ist-action") or "").strip().lower() != "update":
+        raise HTTPException(status_code=400, detail="Missing required update confirmation header.")
+
+    body = payload or CodeUpdateApplyRequest()
+    try:
+        result = system_service.apply_github_code_update(
+            branch=body.branch,
+            auto_install_deps=body.auto_install_deps,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    if result.get("ok") and result.get("updated") and body.restart:
+        result["restarting"] = True
+        threading.Thread(target=_trigger_process_restart, daemon=True).start()
+    else:
+        result["restarting"] = False
+    return result
 
 
 @app.get("/api/system/diagnostics")
@@ -2491,6 +2626,42 @@ def serve_root_manifest():
             headers={"Cache-Control": "no-cache"},
         )
     return JSONResponse({"error": "Manifest not found"}, status_code=404)
+
+
+def _serve_static_icon(filename: str, media_type: str):
+    icon_path = os.path.join(STATIC_DIR, filename)
+    if os.path.exists(icon_path):
+        return FileResponse(
+            icon_path,
+            media_type=media_type,
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+    return JSONResponse({"error": f"Icon {filename} not found"}, status_code=404)
+
+
+@app.get("/favicon.ico")
+def serve_root_favicon():
+    return _serve_static_icon("favicon.ico", "image/x-icon")
+
+
+@app.get("/apple-touch-icon.png")
+def serve_root_apple_touch_icon():
+    return _serve_static_icon("apple-touch-icon.png", "image/png")
+
+
+@app.get("/icon-192.png")
+def serve_root_icon_192():
+    return _serve_static_icon("icon-192.png", "image/png")
+
+
+@app.get("/icon-512.png")
+def serve_root_icon_512():
+    return _serve_static_icon("icon-512.png", "image/png")
+
+
+@app.get("/icon-maskable-512.png")
+def serve_root_icon_maskable_512():
+    return _serve_static_icon("icon-maskable-512.png", "image/png")
 
 
 @app.get("/")

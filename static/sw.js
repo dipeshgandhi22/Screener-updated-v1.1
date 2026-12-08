@@ -1,13 +1,14 @@
-const CACHE_NAME = 'stockscreener-v4.9.2';
+const CACHE_NAME = 'stockscreener-v4.9.4';
 const STATIC_ASSETS = [
   '/',
-  '/manifest.webmanifest',
+  '/manifest.webmanifest?v=3',
+  '/favicon.ico',
   '/static/index.html',
   '/static/styles.css',
-  '/static/icon-192.png',
-  '/static/icon-512.png',
-  '/static/apple-touch-icon.png',
-  '/static/icon.svg'
+  '/static/icon-192.png?v=3',
+  '/static/icon-512.png?v=3',
+  '/static/icon-maskable-512.png?v=3',
+  '/static/apple-touch-icon.png?v=3'
 ];
 
 self.addEventListener('install', (e) => {
