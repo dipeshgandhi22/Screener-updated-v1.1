@@ -12,40 +12,37 @@ Every watchlist, portfolio, and SQLite market database stays privately on your o
 
 ## Download & Install
 
-### Option 1: Ready-to-Run Standalone Downloads (Recommended — No Python Needed)
+### Option 1: 1-Time Setup — Auto-Starts Silently Forever (Recommended, Zero Admin Rights)
 
-Download the latest release directly from the [**GitHub Releases**](https://github.com/dipeshgandhi22/Free--Opensource-StockMarket--Screener/releases/latest) page:
+Run the one-time setup script **once**. It installs Python 3.11 + all dependencies automatically, registers silent background auto-start on login (zero black CMD/Terminal window), and creates a clickable **Desktop / App shortcut**. After that, you **never need to run a `.bat` or `.sh` file again**—just click the icon or open `http://127.0.0.1:8000` (or your pinned Chrome/Edge app) anytime!
 
-| Platform | Recommended Download | How to Run |
+- **Windows 10 / 11:** Click green **Code → Download ZIP**, extract it, and double-click **`install_windows.bat`** *(one time only)*.
+- **macOS (Apple Silicon & Intel):** Download/clone the repo, open Terminal in the folder, and run *(one time only)*:
+  ```bash
+  chmod +x install_mac.sh
+  ./install_mac.sh
+  ```
+- **Linux:**
+  ```bash
+  chmod +x install_linux.sh
+  ./install_linux.sh
+  ```
+
+*(To remove auto-start later without touching your data, run `install_windows.bat --uninstall`, `./install_mac.sh --uninstall`, or `./install_linux.sh --uninstall`. If you prefer manual one-off launches instead of auto-start, use `start_windows.bat`, `./start_mac.sh`, or `./start_linux.sh`.)*
+
+---
+
+### Option 2: Pre-Built Standalone Installers & Portable ZIPs (`.exe` / `.dmg` — GitHub Releases)
+
+> **Note:** Pre-built `.exe`, `.dmg`, and Portable `.zip` binaries are **not stored in the source file list**—they are compiled automatically by GitHub Actions and published under the [**Releases**](https://github.com/dipeshgandhi22/Free--Opensource-StockMarket--Screener/releases) tab on the right side of this repository.
+
+| Platform | Release Download | How to Run |
 |---|---|---|
 | **Windows (Office Laptop / Portable)** | [`IndianStockTerminal-Windows-Portable.zip`](https://github.com/dipeshgandhi22/Free--Opensource-StockMarket--Screener/releases/latest/download/IndianStockTerminal-Windows-Portable.zip) | Unzip anywhere (e.g. `Documents`) and double-click **`IndianStockTerminal.exe`** (zero installer wizard, zero admin password) |
 | **Windows (Standard Installer)** | [`IndianStockTerminal-Setup.exe`](https://github.com/dipeshgandhi22/Free--Opensource-StockMarket--Screener/releases/latest/download/IndianStockTerminal-Setup.exe) | Run installer (installs per-user in `%LOCALAPPDATA%` with no admin rights) |
 | **macOS (Apple Silicon M1/M2/M3/M4)** | [`IndianStockTerminal-macOS-arm64.dmg`](https://github.com/dipeshgandhi22/Free--Opensource-StockMarket--Screener/releases/latest/download/IndianStockTerminal-macOS-arm64.dmg) · [`Portable.zip`](https://github.com/dipeshgandhi22/Free--Opensource-StockMarket--Screener/releases/latest/download/IndianStockTerminal-macOS-arm64-Portable.zip) | Open `.dmg` and drag into Applications (or unzip Portable ZIP and open app) |
 | **macOS (Intel)** | [`IndianStockTerminal-macOS-x86_64.dmg`](https://github.com/dipeshgandhi22/Free--Opensource-StockMarket--Screener/releases/latest/download/IndianStockTerminal-macOS-x86_64.dmg) · [`Portable.zip`](https://github.com/dipeshgandhi22/Free--Opensource-StockMarket--Screener/releases/latest/download/IndianStockTerminal-macOS-x86_64-Portable.zip) | Open `.dmg` and drag into Applications (or unzip Portable ZIP and open app) |
 | **Integrity Checksums (IT / Security)** | [`SHA256SUMS.txt`](https://github.com/dipeshgandhi22/Free--Opensource-StockMarket--Screener/releases/latest/download/SHA256SUMS.txt) | Verify SHA-256 hash of any downloaded release artifact |
-
----
-
-### Option 2: Run From Source (No Admin Rights Required)
-
-All three launchers automatically detect Python 3.10+—or download an isolated Python 3.11 inside `.venv` automatically via `uv` without Homebrew or admin privileges—install dependencies from `requirements.txt`, start the local server on **`http://127.0.0.1:8000`**, and open your browser automatically.
-
-#### Windows 10 / 11
-1. Download or clone this repository.
-2. Double-click **`start_windows.bat`**.
-3. Wait 1–2 minutes on the first launch while dependencies install; your browser opens automatically at `http://127.0.0.1:8000`.
-
-#### macOS (Apple Silicon & Intel)
-```bash
-chmod +x start_mac.sh
-./start_mac.sh
-```
-
-#### Linux
-```bash
-chmod +x start_linux.sh
-./start_linux.sh
-```
 
 > **Tip — View on your phone over local Wi-Fi:** Pass `--lan` to any launcher (e.g. `start_windows.bat --lan` or `./start_mac.sh --lan`) and open the printed `Mobile/Wi-Fi` link on your phone's browser.  
 > **Tip — Pin as a frameless desktop app:** Once `http://127.0.0.1:8000` opens, click **Install App** in the top bar (or Edge `Apps → Install this site as an app` / Chrome address-bar install icon / Safari `File → Add to Dock`).

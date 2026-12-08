@@ -29,12 +29,12 @@ Built-in protections included in every standalone build:
 
 ---
 
-## 3. Run From Source (macOS, Windows & Linux)
+## 3. 1-Time Setup From Source (Auto-Starts Silently on Login — Zero Admin Rights)
 
-All launchers automatically detect Python 3.10+ (or auto-bootstrap an isolated Python 3.11 via `uv` with zero admin rights and native OS TLS):
+Run the one-time setup script **once** so you never have to manually launch a `.bat` or `.sh` file again. It installs Python 3.11 + dependencies, enables silent login auto-start (no Terminal/CMD window), and creates a clickable Desktop/App icon:
 
-- **macOS:** `chmod +x start_mac.sh && ./start_mac.sh`
-- **Windows:** Double-click `start_windows.bat`
-- **Linux:** `chmod +x start_linux.sh && ./start_linux.sh`
+- **Windows 10 / 11:** Double-click **`install_windows.bat`** *(to uninstall auto-start: `install_windows.bat --uninstall`)*
+- **macOS:** `chmod +x install_mac.sh && ./install_mac.sh` *(creates `~/Applications/Indian Stock Terminal.app` + LaunchAgent; to uninstall: `./install_mac.sh --uninstall`)*
+- **Linux:** `chmod +x install_linux.sh && ./install_linux.sh` *(creates `systemd --user` service + App Menu shortcut; to uninstall: `./install_linux.sh --uninstall`)*
 
-Add `--lan` to any launcher (e.g. `./start_mac.sh --lan`) if you also want to view your local terminal from your phone browser over the same Wi-Fi.
+*(For manual one-off runs without login auto-start, use `start_windows.bat`, `./start_mac.sh`, or `./start_linux.sh`. Add `--lan` to share over local Wi-Fi with your phone.)*

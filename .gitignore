@@ -47,7 +47,11 @@ constituents_valuation.json
 portfolios.json
 watchlists.json
 
+# Local Windows Auto-Start Helpers
+.ist_*.vbs
+
 # Worktrees & Agent Scratch
 .worktrees/
 .superpowers/
+
 

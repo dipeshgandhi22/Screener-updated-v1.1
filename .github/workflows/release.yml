@@ -25,9 +25,12 @@ jobs:
           - arch: arm64
             arch_label: Apple Silicon (arm64)
             runner: macos-latest
+            optional: false
           - arch: x86_64
             arch_label: Intel (x86_64)
             runner: macos-15-intel
+            optional: true
+    continue-on-error: ${{ matrix.optional }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -185,10 +188,5 @@ jobs:
 
             *Includes automatic Windows Certificate Store / macOS Keychain TLS trust and OS proxy detection for corporate networks (Zscaler, Netskope, Palo Alto).*
           files: |
-            release-assets/IndianStockTerminal-macOS-arm64.dmg
-            release-assets/IndianStockTerminal-macOS-arm64-Portable.zip
-            release-assets/IndianStockTerminal-macOS-x86_64.dmg
-            release-assets/IndianStockTerminal-macOS-x86_64-Portable.zip
-            release-assets/IndianStockTerminal-Setup.exe
-            release-assets/IndianStockTerminal-Windows-Portable.zip
+            release-assets/IndianStockTerminal-*
             release-assets/SHA256SUMS.txt

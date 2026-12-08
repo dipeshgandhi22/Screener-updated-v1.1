@@ -141,6 +141,11 @@ exit /b 1
 if defined CUR_HASH echo !CUR_HASH!>"%REQ_HASH_FILE%"
 
 :launch_app
+if /i "%~1"=="--setup-only" (
+    echo -^> Setup complete.
+    endlocal
+    exit /b 0
+)
 echo -^> Launching Indian Stock Terminal...
 "%VENV_PY%" run.py %*
 if errorlevel 1 (

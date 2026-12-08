@@ -109,5 +109,10 @@ else
     echo "-> Dependencies already up to date."
 fi
 
+if [ "${1:-}" = "--setup-only" ]; then
+    echo "-> Setup complete."
+    exit 0
+fi
+
 echo "-> Launching Indian Stock Terminal..."
 exec "$VENV_DIR/bin/python" run.py "$@"

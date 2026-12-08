@@ -106,11 +106,30 @@
   // ==========================================
   // 1. Overview & Disclaimer Overlay
   // ==========================================
-  function openDisclaimerModal(allowClose) {
+  const LOCAL_DISCLAIMER_KEY = "ist_disclaimer_accepted";
+
+  function isLocallyAccepted() {
+    try {
+      return localStorage.getItem(LOCAL_DISCLAIMER_KEY) === "1";
+    } catch (_err) {
+      return false;
+    }
+  }
+
+  function markLocallyAccepted() {
+    try {
+      localStorage.setItem(LOCAL_DISCLAIMER_KEY, "1");
+    } catch (_err) {
+      // Ignore storage quota / private mode errors
+    }
+  }
+
+  function openDisclaimerModal(_allowClose) {
     const closeBtn = $("closeDisclaimerModalBtn");
     const autoCheckbox = $("disclaimerAutoUpdateCheckbox");
+    // Always keep the close (X) button accessible so users are never trapped on small/PWA screens
     if (closeBtn) {
-      closeBtn.classList.toggle("hidden", !allowClose);
+      closeBtn.classList.remove("hidden");
     }
     if (autoCheckbox) {
       autoCheckbox.checked = currentPrefs.auto_check_updates !== false;
@@ -119,43 +138,51 @@
   }
 
   async function initPrefsAndDisclaimer() {
+    const acceptedLocally = isLocallyAccepted();
     try {
       currentPrefs = await fetchJson("/api/system/prefs");
     } catch (err) {
       console.warn("Failed to load system prefs:", err);
-      openDisclaimerModal(false);
+      if (!acceptedLocally) {
+        openDisclaimerModal(true);
+      }
       return;
     }
 
-    if (!currentPrefs.disclaimer_accepted) {
-      openDisclaimerModal(false);
+    if (currentPrefs.disclaimer_accepted) {
+      markLocallyAccepted();
+    } else if (!acceptedLocally) {
+      openDisclaimerModal(true);
     }
   }
 
   async function handleAcceptDisclaimer() {
     const autoCheckbox = $("disclaimerAutoUpdateCheckbox");
     const autoCheck = autoCheckbox ? Boolean(autoCheckbox.checked) : true;
-    const btn = $("acceptDisclaimerBtn");
-    if (btn) btn.disabled = true;
+    // Close immediately & persist locally so offline/PWA or slow server responses never trap the user
+    markLocallyAccepted();
+    currentPrefs.disclaimer_accepted = true;
+    currentPrefs.auto_check_updates = autoCheck;
+    hideModal("systemDisclaimerModal");
+
+    const updateAutoToggle = $("updateAutoCheckToggle");
+    if (updateAutoToggle) {
+      updateAutoToggle.checked = autoCheck;
+    }
+
     try {
       await savePrefs({
         disclaimer_accepted: true,
         auto_check_updates: autoCheck,
       });
-      hideModal("systemDisclaimerModal");
-      const updateAutoToggle = $("updateAutoCheckToggle");
-      if (updateAutoToggle) {
-        updateAutoToggle.checked = autoCheck;
-      }
-      if (!autoCheck) {
-        hideModal("systemUpdateBanner");
-      } else if (!currentUpdateInfo) {
-        checkForUpdates();
-      }
     } catch (err) {
-      console.error("Failed to save disclaimer acceptance:", err);
-    } finally {
-      if (btn) btn.disabled = false;
+      console.warn("Could not sync disclaimer acceptance to backend (saved locally):", err);
+    }
+
+    if (!autoCheck) {
+      hideModal("systemUpdateBanner");
+    } else if (!currentUpdateInfo) {
+      checkForUpdates();
     }
   }
 
@@ -393,8 +420,26 @@
 
     const closeDisclaimerBtn = $("closeDisclaimerModalBtn");
     if (closeDisclaimerBtn) {
-      closeDisclaimerBtn.addEventListener("click", () => hideModal("systemDisclaimerModal"));
+      closeDisclaimerBtn.addEventListener("click", handleAcceptDisclaimer);
     }
+
+    const disclaimerModal = $("systemDisclaimerModal");
+    if (disclaimerModal) {
+      disclaimerModal.addEventListener("click", (e) => {
+        if (e.target === disclaimerModal) {
+          handleAcceptDisclaimer();
+        }
+      });
+    }
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        const dm = $("systemDisclaimerModal");
+        if (dm && !dm.classList.contains("hidden")) {
+          handleAcceptDisclaimer();
+        }
+      }
+    });
 
     const connectAiBtn = $("connectAiBtn");
     if (connectAiBtn) connectAiBtn.addEventListener("click", openConnectAiModal);
