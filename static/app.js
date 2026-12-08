@@ -1366,6 +1366,13 @@ window.initQuantTooltipSystem = initQuantTooltipSystem;
 // ==========================================
 document.addEventListener('DOMContentLoaded', () => {
   window.__terminalBootActive = true;
+  // One-time migration: ensure existing browsers default to Market Intelligence -> Overview
+  try {
+    if (!localStorage.getItem('ist_default_view_v2_overview')) {
+      localStorage.setItem('screener_default_view', 'overview');
+      localStorage.setItem('ist_default_view_v2_overview', '1');
+    }
+  } catch (_) { }
   initTheme();
   initDrawerNavigation();
   initSettingsModal();
@@ -1469,6 +1476,7 @@ function initDrawerNavigation() {
   const closeDrawer = () => {
     document.body.classList.remove('drawer-open');
   };
+  window.closeDrawer = closeDrawer;
 
   const updateDrawerThemeState = () => {
     const isDark = document.documentElement.classList.contains('dark');
@@ -1556,6 +1564,18 @@ function initDrawerNavigation() {
     switchView('pead');
   });
 
+  const drawerNavConvergence = document.getElementById('drawerNavConvergence');
+  drawerNavConvergence?.addEventListener('click', () => {
+    closeDrawer();
+    switchView('convergence');
+  });
+
+  const drawerNavSystemHealth = document.getElementById('drawerNavSystemHealth');
+  drawerNavSystemHealth?.addEventListener('click', () => {
+    closeDrawer();
+    switchView('systemHealth');
+  });
+
   const drawerNavScanners = document.getElementById('drawerNavScanners');
   drawerNavScanners?.addEventListener('click', () => {
     closeDrawer();
@@ -1630,6 +1650,7 @@ function initDrawerNavigation() {
     const theme = localStorage.getItem('screener_theme') || 'light';
     localStorage.clear();
     localStorage.setItem('screener_default_view', defaultView);
+    localStorage.setItem('ist_default_view_v2_overview', '1');
     localStorage.setItem('screener_theme', theme);
     try {
       await TerminalCache.clearAll();
@@ -1797,6 +1818,20 @@ function initSettingsModal() {
 
   modalClearBtn?.addEventListener('click', () => {
     document.getElementById('drawerClearCacheBtn')?.click();
+  });
+
+  const modalSystemHealthBtn = document.getElementById('modalSystemHealthBtn');
+  modalSystemHealthBtn?.addEventListener('click', () => {
+    closeSettings();
+    switchView('systemHealth');
+  });
+
+  const modalInstallAppBtn = document.getElementById('modalInstallAppBtn');
+  modalInstallAppBtn?.addEventListener('click', () => {
+    closeSettings();
+    if (typeof window.openInstallAppModal === 'function') {
+      window.openInstallAppModal();
+    }
   });
 }
 
@@ -2062,6 +2097,7 @@ function switchView(viewName, stockSymbol = null, isBack = false) {
     'results': 'screener',
     'growthMatrix': 'screener',
     'pead': 'screener',
+    'convergence': 'screener',
     'scanners': 'screener',
     'stock': 'screener',
     'portfolio': 'capital',
@@ -2074,7 +2110,8 @@ function switchView(viewName, stockSymbol = null, isBack = false) {
   }
 
   // Toggle navigation tabs styling
-  const navBtns = [tabNavOverview, tabNavPortfolio, tabNavWatchlist, tabNavCompare, tabNavResults, tabNavGrowthMatrix, tabNavPead, tabNavFilings, tabNavDeals, tabNavIndices, tabNavBreadth, tabNavScanners, tabNavAtlas, tabNavSectorEmaBreadth, tabNavRsi, tabNavStock];
+  const tabNavConvergence = document.getElementById('tabNavConvergence');
+  const navBtns = [tabNavOverview, tabNavPortfolio, tabNavWatchlist, tabNavCompare, tabNavResults, tabNavGrowthMatrix, tabNavPead, tabNavConvergence, tabNavFilings, tabNavDeals, tabNavIndices, tabNavBreadth, tabNavScanners, tabNavAtlas, tabNavSectorEmaBreadth, tabNavRsi, tabNavStock];
   const mBtns = [mTabOverview, mTabPortfolio, mTabWatchlist, mTabCompare, mTabResults, mTabFilings, mTabDeals, mTabIndices, mTabBreadth, mTabScanners, mTabAtlas, mTabRsi, mTabStock];
 
   navBtns.forEach(btn => btn?.classList.remove('active'));
@@ -2083,6 +2120,9 @@ function switchView(viewName, stockSymbol = null, isBack = false) {
       btn.className = 'px-2 py-1 text-xs font-medium text-slate-500 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800';
     }
   });
+
+  // Always hide modular view mount before activating target view
+  document.getElementById('modularViewMount')?.classList.add('hidden');
 
   viewOverview?.classList.add('hidden');
   viewPortfolio?.classList.add('hidden');
@@ -2282,6 +2322,21 @@ function switchView(viewName, stockSymbol = null, isBack = false) {
     const targetIdx = stockSymbol || state.activeIndexDetailSymbol || '^NSEI';
     window.location.hash = 'index/' + encodeURIComponent(targetIdx);
     loadIndexDetailPage(targetIdx, isFirstVisit);
+  } else if (viewName === 'convergence') {
+    tabNavConvergence?.classList.add('active');
+    window.location.hash = 'convergence';
+    if (typeof window.modularNavigate === 'function') {
+      window.modularNavigate('convergence');
+    } else {
+      window.__pendingModularView = 'convergence';
+    }
+  } else if (viewName === 'systemHealth') {
+    window.location.hash = 'systemHealth';
+    if (typeof window.modularNavigate === 'function') {
+      window.modularNavigate('systemHealth');
+    } else {
+      window.__pendingModularView = 'systemHealth';
+    }
   } else if (viewName === 'stock') {
     tabNavStock?.classList.add('active');
     if (mTabStock) mTabStock.className = 'px-2 py-1 text-xs font-semibold rounded-lg bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300';
@@ -2391,7 +2446,7 @@ function initViewRouting() {
   // Initial Route Check: Default to user preference or Overview Dashboard
   const defaultSavedView = localStorage.getItem('screener_default_view') || 'overview';
   const rawHash = window.location.hash.replace('#', '').trim();
-  const validSystemViews = ['overview', 'portfolio', 'watchlist', 'compare', 'comparison', 'results', 'growthMatrix', 'pead', 'filings', 'deals', 'indices', 'breadth', 'scanners', 'atlas', 'sectorEmaBreadth', 'rsi'];
+  const validSystemViews = ['overview', 'portfolio', 'watchlist', 'compare', 'comparison', 'results', 'growthMatrix', 'pead', 'convergence', 'systemHealth', 'filings', 'deals', 'indices', 'breadth', 'scanners', 'atlas', 'sectorEmaBreadth', 'rsi'];
   if (rawHash === 'overview') {
     switchView('overview');
   } else if (rawHash === 'portfolio') {
@@ -2404,6 +2459,10 @@ function initViewRouting() {
     switchView('growthMatrix');
   } else if (rawHash === 'pead') {
     switchView('pead');
+  } else if (rawHash === 'convergence') {
+    switchView('convergence');
+  } else if (rawHash === 'systemHealth') {
+    switchView('systemHealth');
   } else if (rawHash === 'filings') {
     switchView('filings');
   } else if (rawHash === 'deals') {
@@ -2451,6 +2510,10 @@ function initViewRouting() {
       if (state.activeView !== 'growthMatrix') switchView('growthMatrix');
     } else if (h === 'pead') {
       if (state.activeView !== 'pead') switchView('pead');
+    } else if (h === 'convergence') {
+      if (state.activeView !== 'convergence') switchView('convergence');
+    } else if (h === 'systemHealth') {
+      if (state.activeView !== 'systemHealth') switchView('systemHealth');
     } else if (h === 'filings') {
       if (state.activeView !== 'filings') switchView('filings');
     } else if (h === 'deals') {

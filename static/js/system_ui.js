@@ -407,37 +407,53 @@
   }
 
   // ==========================================
-  // 7. In-App GitHub Code Updater (Settings)
+  // 7. In-App GitHub Code Updater (Settings Modal + Left Drawer)
   // ==========================================
   function setSettingsUpdateStatusBanner(text, tone) {
-    const el = $("settingsUpdateStatusMsg");
-    if (!el) return;
-    if (!text) {
-      el.classList.add("hidden");
-      el.textContent = "";
-      return;
-    }
-    el.textContent = text;
-    el.className = "text-[11px] font-medium px-3 py-2 rounded-xl border";
-    if (tone === "success") {
-      el.classList.add("bg-emerald-50", "dark:bg-emerald-950/40", "text-emerald-800", "dark:text-emerald-200", "border-emerald-200", "dark:border-emerald-800/60");
-    } else if (tone === "error") {
-      el.classList.add("bg-rose-50", "dark:bg-rose-950/40", "text-rose-800", "dark:text-rose-200", "border-rose-200", "dark:border-rose-800/60");
-    } else {
-      el.classList.add("bg-blue-50", "dark:bg-blue-950/40", "text-blue-800", "dark:text-blue-200", "border-blue-200", "dark:border-blue-800/60");
-    }
+    const targets = [
+      { el: $("settingsUpdateStatusMsg"), base: "text-[11px] font-medium px-3 py-2 rounded-xl border" },
+      { el: $("drawerUpdateStatusMsg"), base: "text-[10px] font-medium px-2 py-1.5 rounded-lg border" },
+    ];
+    targets.forEach(({ el, base }) => {
+      if (!el) return;
+      if (!text) {
+        el.classList.add("hidden");
+        el.textContent = "";
+        return;
+      }
+      el.textContent = text;
+      el.className = base;
+      if (tone === "success") {
+        el.classList.add("bg-emerald-50", "dark:bg-emerald-950/40", "text-emerald-800", "dark:text-emerald-200", "border-emerald-200", "dark:border-emerald-800/60");
+      } else if (tone === "error") {
+        el.classList.add("bg-rose-50", "dark:bg-rose-950/40", "text-rose-800", "dark:text-rose-200", "border-rose-200", "dark:border-rose-800/60");
+      } else {
+        el.classList.add("bg-blue-50", "dark:bg-blue-950/40", "text-blue-800", "dark:text-blue-200", "border-blue-200", "dark:border-blue-800/60");
+      }
+    });
+  }
+
+  function setGithubUpdateButtonsDisabled(checkDisabled, applyDisabled) {
+    ["settingsCheckGithubBtn", "drawerCheckGithubBtn"].forEach((id) => {
+      const el = $(id);
+      if (el && checkDisabled !== undefined) el.disabled = checkDisabled;
+    });
+    ["settingsApplyGithubBtn", "drawerApplyGithubBtn"].forEach((id) => {
+      const el = $(id);
+      if (el && applyDisabled !== undefined) el.disabled = applyDisabled;
+    });
   }
 
   async function refreshSettingsCodeUpdateStatus(showCheckingBanner) {
-    const badge = $("settingsUpdateModeBadge");
+    const badges = [$("settingsUpdateModeBadge"), $("drawerUpdateModeBadge")].filter(Boolean);
     const headline = $("settingsUpdateHeadline");
     const meta = $("settingsUpdateMeta");
-    const applyBtn = $("settingsApplyGithubBtn");
-    const releaseLink = $("settingsGithubReleaseLink");
-    const checkBtn = $("settingsCheckGithubBtn");
+    const drawerText = $("drawerUpdateStatusText");
+    const applyBtns = [$("settingsApplyGithubBtn"), $("drawerApplyGithubBtn")].filter(Boolean);
+    const releaseLinks = [$("settingsGithubReleaseLink"), $("drawerGithubReleaseLink")].filter(Boolean);
 
-    if (!badge || !headline || !meta) return;
-    if (checkBtn) checkBtn.disabled = true;
+    if (badges.length === 0 && !headline && !meta && !drawerText) return;
+    setGithubUpdateButtonsDisabled(true, undefined);
     if (showCheckingBanner) {
       setSettingsUpdateStatusBanner("Checking GitHub repository for latest changes...", "info");
     }
@@ -449,29 +465,36 @@
         zip: "Source Sync",
         frozen: "Standalone App",
       };
-      badge.textContent = `${modeLabels[info.mode] || "Local"} • v${info.current_version || "1.0.0"}`;
+      const badgeLabel = `${modeLabels[info.mode] || "Local"} • v${info.current_version || "1.0.0"}`;
+      badges.forEach((b) => { b.textContent = badgeLabel; });
 
       if (info.mode === "frozen") {
-        headline.textContent = info.update_available
+        const headlineText = info.update_available
           ? `New installer v${info.latest_version} available on GitHub`
           : "Standalone desktop app is up to date";
-        meta.textContent = info.note || "Download the latest installer from GitHub Releases to upgrade.";
-        if (applyBtn) applyBtn.classList.add("hidden");
-        if (releaseLink && info.release_url && info.release_url.startsWith("https://")) {
-          releaseLink.href = info.release_url;
-          releaseLink.classList.remove("hidden");
+        const metaText = info.note || "Download the latest installer from GitHub Releases to upgrade.";
+        if (headline) headline.textContent = headlineText;
+        if (meta) meta.textContent = metaText;
+        if (drawerText) drawerText.textContent = headlineText;
+        applyBtns.forEach((btn) => btn.classList.add("hidden"));
+        if (info.release_url && info.release_url.startsWith("https://")) {
+          releaseLinks.forEach((link) => {
+            link.href = info.release_url;
+            link.classList.remove("hidden");
+          });
         }
         if (showCheckingBanner) setSettingsUpdateStatusBanner("", "info");
         return;
       }
 
-      if (applyBtn) applyBtn.classList.remove("hidden");
-      if (releaseLink) releaseLink.classList.add("hidden");
+      applyBtns.forEach((btn) => btn.classList.remove("hidden"));
+      releaseLinks.forEach((link) => link.classList.add("hidden"));
 
       if (info.error) {
-        headline.textContent = "Unable to reach GitHub right now";
-        meta.textContent = info.error;
-        if (applyBtn) applyBtn.disabled = true;
+        if (headline) headline.textContent = "Unable to reach GitHub right now";
+        if (meta) meta.textContent = info.error;
+        if (drawerText) drawerText.textContent = info.error;
+        setGithubUpdateButtonsDisabled(undefined, true);
         if (showCheckingBanner) setSettingsUpdateStatusBanner(info.error, "error");
         return;
       }
@@ -481,27 +504,35 @@
       const commitSnippet = info.remote_message ? ` — "${info.remote_message}"` : "";
 
       if (info.update_available) {
-        headline.textContent = `Update available on branch "${info.branch}"`;
-        meta.textContent = `Local: ${localSha} → GitHub: ${remoteSha}${commitSnippet}`;
-        if (applyBtn) applyBtn.disabled = false;
+        const headlineText = `Update available on branch "${info.branch}"`;
+        const metaText = `Local: ${localSha} → GitHub: ${remoteSha}${commitSnippet}`;
+        if (headline) headline.textContent = headlineText;
+        if (meta) meta.textContent = metaText;
+        if (drawerText) drawerText.textContent = `Update ready: ${localSha} → ${remoteSha}`;
+        setGithubUpdateButtonsDisabled(undefined, false);
         if (showCheckingBanner) {
           setSettingsUpdateStatusBanner(`New commit ${remoteSha} is ready to install from GitHub.`, "info");
         }
       } else {
-        headline.textContent = `Up to date on branch "${info.branch}"`;
-        meta.textContent = `Commit ${remoteSha}${commitSnippet}`;
-        if (applyBtn) applyBtn.disabled = false;
+        const headlineText = `Up to date on branch "${info.branch}"`;
+        const metaText = `Commit ${remoteSha}${commitSnippet}`;
+        if (headline) headline.textContent = headlineText;
+        if (meta) meta.textContent = metaText;
+        if (drawerText) drawerText.textContent = `Up to date (${remoteSha})`;
+        setGithubUpdateButtonsDisabled(undefined, false);
         if (showCheckingBanner) {
           setSettingsUpdateStatusBanner("You are already running the latest code from GitHub.", "success");
         }
       }
     } catch (err) {
-      badge.textContent = "Offline";
-      headline.textContent = "Could not check GitHub updates";
-      meta.textContent = err.message || "Network error";
-      if (showCheckingBanner) setSettingsUpdateStatusBanner(meta.textContent, "error");
+      badges.forEach((b) => { b.textContent = "Offline"; });
+      const errMsg = err.message || "Network error";
+      if (headline) headline.textContent = "Could not check GitHub updates";
+      if (meta) meta.textContent = errMsg;
+      if (drawerText) drawerText.textContent = errMsg;
+      if (showCheckingBanner) setSettingsUpdateStatusBanner(errMsg, "error");
     } finally {
-      if (checkBtn) checkBtn.disabled = false;
+      setGithubUpdateButtonsDisabled(false, undefined);
     }
   }
 
@@ -530,10 +561,7 @@
   }
 
   async function handleApplyGithubCodeUpdate() {
-    const applyBtn = $("settingsApplyGithubBtn");
-    const checkBtn = $("settingsCheckGithubBtn");
-    if (applyBtn) applyBtn.disabled = true;
-    if (checkBtn) checkBtn.disabled = true;
+    setGithubUpdateButtonsDisabled(true, true);
     setSettingsUpdateStatusBanner("Downloading latest code from GitHub and checking dependencies...", "info");
 
     try {
@@ -549,8 +577,7 @@
 
       if (!resp.ok || !data.ok) {
         setSettingsUpdateStatusBanner(data.error || data.detail || `Update failed (HTTP ${resp.status}).`, "error");
-        if (applyBtn) applyBtn.disabled = false;
-        if (checkBtn) checkBtn.disabled = false;
+        setGithubUpdateButtonsDisabled(false, false);
         return;
       }
 
@@ -570,8 +597,7 @@
       }
     } catch (err) {
       setSettingsUpdateStatusBanner(`Update request failed: ${err.message || err}`, "error");
-      if (applyBtn) applyBtn.disabled = false;
-      if (checkBtn) checkBtn.disabled = false;
+      setGithubUpdateButtonsDisabled(false, false);
     }
   }
 
@@ -717,15 +743,26 @@
       });
     }
 
-    const checkGithubBtn = $("settingsCheckGithubBtn");
-    if (checkGithubBtn) {
-      checkGithubBtn.addEventListener("click", () => refreshSettingsCodeUpdateStatus(true));
+    const hamburgerBtn = $("hamburgerBtn");
+    if (hamburgerBtn) {
+      hamburgerBtn.addEventListener("click", () => {
+        refreshSettingsCodeUpdateStatus(false);
+      });
     }
 
-    const applyGithubBtn = $("settingsApplyGithubBtn");
-    if (applyGithubBtn) {
-      applyGithubBtn.addEventListener("click", handleApplyGithubCodeUpdate);
-    }
+    ["settingsCheckGithubBtn", "drawerCheckGithubBtn"].forEach((id) => {
+      const btn = $(id);
+      if (btn) {
+        btn.addEventListener("click", () => refreshSettingsCodeUpdateStatus(true));
+      }
+    });
+
+    ["settingsApplyGithubBtn", "drawerApplyGithubBtn"].forEach((id) => {
+      const btn = $(id);
+      if (btn) {
+        btn.addEventListener("click", handleApplyGithubCodeUpdate);
+      }
+    });
   }
 
   async function initSystemUI() {

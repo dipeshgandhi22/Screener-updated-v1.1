@@ -1,15 +1,14 @@
-
 /**
  * main.js - Native ES Module Entry Point & Modern View Router
  * Bootstraps top sync health indicators, registers tab navigation, and mounts modular views.
  */
 
-import { apiFetch, getSystemHealth } from './api.js';
+import { getSystemHealth } from './api.js';
 import { state } from './state.js';
-import { renderFreshnessBadge } from './components/freshnessBadge.js';
+import { renderFreshnessBadge } from './components/freshnessBadge.js?v=4.1.0';
 
-import { renderConvergenceView } from './views/convergence.js';
-import { renderSystemHealthView } from './views/systemHealth.js';
+import { renderConvergenceView } from './views/convergence.js?v=4.1.0';
+import { renderSystemHealthView } from './views/systemHealth.js?v=4.1.0';
 import { renderOverviewView } from './views/overview.js';
 import { renderBreadthView } from './views/breadth.js';
 import { renderSectorsView } from './views/sectors.js';
@@ -39,8 +38,34 @@ export async function navigateTo(tabName) {
 
   // Handle custom modular views: convergence and systemHealth
   if (tabName === 'convergence' || tabName === 'systemHealth') {
-    // Hide standard app views if window.switchView is present
     hideLegacyAppSections();
+
+    // Synchronize clustered navigation bar active state
+    document.querySelectorAll('.nav-tab-btn').forEach(btn => btn.classList.remove('active'));
+    if (tabName === 'convergence') {
+      if (typeof window.selectNavCluster === 'function') {
+        window.selectNavCluster('screener', false);
+      }
+      document.getElementById('tabNavConvergence')?.classList.add('active');
+    }
+
+    // Update URL hash cleanly without triggering recursive legacy hash router
+    if (window.state) {
+      window.state.isInternalRouteSwitch = true;
+      window.state.activeView = tabName;
+      setTimeout(() => {
+        if (window.state) window.state.isInternalRouteSwitch = false;
+      }, 120);
+    }
+    if (window.location.hash !== `#${tabName}`) {
+      window.location.hash = tabName;
+    }
+
+    // Reset viewport scroll to top
+    const mainScroll = document.getElementById('mainContentScroll');
+    if (mainScroll) mainScroll.scrollTop = 0;
+    window.scrollTo({ top: 0, behavior: 'instant' });
+
     if (mount) {
       mount.classList.remove('hidden');
       const viewRenderer = ROUTES[tabName];
@@ -71,10 +96,11 @@ export async function navigateTo(tabName) {
 
 function hideLegacyAppSections() {
   const sections = [
-    'overviewViewSection', 'stockDetailView', 'watchlistSection', 'portfolioSection',
-    'resultsSection', 'growthMatrixSection', 'peadSection', 'dealsSection', 'filingsSection',
-    'indicesSection', 'indexDetailSection', 'breadthSection', 'scannersSection', 'atlasSection',
-    'sectorEmaBreadthSection', 'rsiSection', 'compareSection'
+    'viewOverview', 'viewWatchlist', 'viewPortfolio', 'viewCompare',
+    'viewResults', 'viewGrowthMatrix', 'viewPead', 'viewFilings', 'viewDeals',
+    'viewIndices', 'viewIndexDetail', 'viewBreadth', 'viewScanners',
+    'viewSectorEmaBreadth', 'viewAtlasAnalytics', 'viewRsi', 'viewStock',
+    'loadingState', 'errorState'
   ];
   sections.forEach(id => {
     const el = document.getElementById(id);
@@ -86,11 +112,11 @@ function updateNavPills(activeTab) {
   document.querySelectorAll('[data-modular-tab]').forEach(btn => {
     const tab = btn.dataset.modularTab;
     if (tab === activeTab) {
-      btn.classList.add('text-amber-400', 'font-bold');
-      btn.classList.remove('text-slate-400');
+      btn.classList.add('text-blue-600', 'dark:text-blue-400', 'font-bold');
+      btn.classList.remove('text-slate-500', 'dark:text-slate-400');
     } else {
-      btn.classList.remove('text-amber-400', 'font-bold');
-      btn.classList.add('text-slate-400');
+      btn.classList.remove('text-blue-600', 'dark:text-blue-400', 'font-bold');
+      btn.classList.add('text-slate-500', 'dark:text-slate-400');
     }
   });
 }
@@ -108,7 +134,7 @@ async function initTopBarHealth() {
     <div class="flex items-center gap-2 cursor-pointer hover:opacity-80 transition-opacity"
          onclick="window.modularNavigate('systemHealth')" title="Click to view System Health & Sync Dashboard">
       ${renderFreshnessBadge(meta)}
-      <span class="text-[11px] font-mono ${d.market_open ? 'text-emerald-400' : 'text-slate-400'} hidden sm:inline">
+      <span class="text-[11px] font-mono ${d.market_open ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'} hidden sm:inline">
         ${d.market_open ? '● MARKET OPEN' : '○ MARKET CLOSED'}
       </span>
     </div>
@@ -141,6 +167,13 @@ function initSectorGridToggle() {
 // Global window router bridge
 window.modularNavigate = navigateTo;
 
+// Flush any view requested before ES module initialization finished
+if (window.__pendingModularView) {
+  const pending = window.__pendingModularView;
+  window.__pendingModularView = null;
+  navigateTo(pending);
+}
+
 // Boot on DOMContentLoaded
 document.addEventListener('DOMContentLoaded', () => {
   initTopBarHealth();
@@ -154,4 +187,10 @@ document.addEventListener('DOMContentLoaded', () => {
       navigateTo(tab);
     });
   });
+
+  if (window.__pendingModularView) {
+    const pending = window.__pendingModularView;
+    window.__pendingModularView = null;
+    navigateTo(pending);
+  }
 });
