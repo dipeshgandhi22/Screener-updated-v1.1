@@ -89,8 +89,20 @@ if not exist "%VENV_PY%" (
     )
 )
 
-if not exist "%VENV_DIR%\Scripts\uvicorn.exe" (
-    echo -^> Installing Python dependencies ^(Windows Certificate Store TLS enabled^)...
+set "REQ_HASH_FILE=%VENV_DIR%\.requirements.sha256"
+set "CUR_HASH="
+for /f "skip=1 tokens=1" %%H in ('certutil -hashfile requirements.txt SHA256 2^>nul') do (
+    if not defined CUR_HASH set "CUR_HASH=%%H"
+)
+set "PREV_HASH="
+if exist "%REQ_HASH_FILE%" set /p PREV_HASH=<"%REQ_HASH_FILE%"
+
+set "NEED_INSTALL=0"
+if not exist "%VENV_DIR%\Scripts\uvicorn.exe" set "NEED_INSTALL=1"
+if defined CUR_HASH if /i not "%CUR_HASH%"=="%PREV_HASH%" set "NEED_INSTALL=1"
+
+if "%NEED_INSTALL%"=="1" (
+    echo -^> Installing / updating Python dependencies ^(first run takes 1-2 mins, Windows TLS enabled^)...
     where uv >nul 2>&1
     if not errorlevel 1 (
         uv pip install --native-tls --python "%VENV_PY%" -r requirements.txt
@@ -105,13 +117,13 @@ if not exist "%VENV_DIR%\Scripts\uvicorn.exe" (
         echo.
         echo ERROR: Failed to install dependencies.
         echo If you are on a corporate office laptop behind a firewall/proxy:
-        echo   - Open the hosted web URL in Chrome/Edge and click "Install App" ^(no local install needed^), OR
-        echo   - Use IndianStockTerminal-Windows-Portable.zip from Releases.
+        echo   - Use IndianStockTerminal-Windows-Portable.zip from Releases ^(all dependencies pre-bundled^).
         pause
         exit /b 1
     )
+    if defined CUR_HASH echo !CUR_HASH!>"%REQ_HASH_FILE%"
 ) else (
-    echo -^> Environment ready.
+    echo -^> Environment and dependencies are up to date.
 )
 
 echo -^> Launching Indian Stock Terminal...
