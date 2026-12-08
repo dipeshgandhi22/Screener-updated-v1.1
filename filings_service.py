@@ -163,7 +163,8 @@ def deduplicate_filings(filings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 def get_all_filings(force_refresh: bool = False, days_back: int = 3, exchange: Optional[str] = None) -> List[Dict[str, Any]]:
     """Gets cached or fresh corporate announcements across NSE and BSE, deduplicated."""
     now = datetime.now().timestamp()
-    if not force_refresh and _FILINGS_CACHE["data"] and (now - _FILINGS_CACHE["timestamp"]) < CACHE_TTL:
+    use_short_cache = days_back <= 14
+    if use_short_cache and not force_refresh and _FILINGS_CACHE["data"] and (now - _FILINGS_CACHE["timestamp"]) < CACHE_TTL:
         filings = _FILINGS_CACHE["data"]
     else:
         raw_items = _fetch_from_nse(days_back=days_back)
@@ -173,10 +174,11 @@ def get_all_filings(force_refresh: bool = False, days_back: int = 3, exchange: O
         deduped = deduplicate_filings(formatted)
         
         if deduped:
-            _FILINGS_CACHE["data"] = deduped
-            _FILINGS_CACHE["timestamp"] = now
+            if use_short_cache:
+                _FILINGS_CACHE["data"] = deduped
+                _FILINGS_CACHE["timestamp"] = now
             filings = deduped
-        elif _FILINGS_CACHE["data"]:
+        elif use_short_cache and _FILINGS_CACHE["data"]:
             filings = _FILINGS_CACHE["data"]
         else:
             filings = []

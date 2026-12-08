@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "postinstall": "bash start_server.sh --bootstrap-only",
     "dev": "bash start_server.sh",
     "start": "bash start_server.sh",
     "build": "vite build",

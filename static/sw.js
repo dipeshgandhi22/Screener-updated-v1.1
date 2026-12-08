@@ -1,4 +1,4 @@
-const CACHE_NAME = 'stockscreener-v4.7.0';
+const CACHE_NAME = 'stockscreener-v4.9.0';
 const STATIC_ASSETS = [
   '/',
   '/static/index.html',

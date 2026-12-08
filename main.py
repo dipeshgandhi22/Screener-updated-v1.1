@@ -21,6 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse
 import yfinance as yf
 import system_service
 import user_prefs
+from response_cache import response_cache
 
 logger = logging.getLogger("main")
 
@@ -190,6 +191,7 @@ async def _realtime_market_loop():
                         await loop.run_in_executor(None, overview_visuals_service.sync_eod_sector_movements, True)
                     except Exception as e:
                         logger.debug(f"EOD sector movement sync: {e}")
+                    response_cache.invalidate()
                     eod_done_date = today_str
                 await asyncio.sleep(60.0)
         except asyncio.CancelledError:
@@ -197,6 +199,61 @@ async def _realtime_market_loop():
         except Exception as e:
             logger.debug(f"Error in _realtime_market_loop: {e}")
             await asyncio.sleep(30.0)
+
+
+def _startup_warmup_worker():
+    """
+    Non-blocking background RAM pre-warmer executed immediately after uvicorn binds port 3000.
+    Loads persisted disk snapshots into RAM and pre-serializes/pre-gzips heavy tab payloads
+    so the very first browser request hits warm memory instead of cold disk/pandas compute.
+    """
+    try:
+        # 1. Restore persisted overview snapshot into RAM first (<10ms)
+        restored = _restore_overview_snapshot()
+
+        # 2. Pre-warm heavy analytical endpoints into pre-serialized gzip byte cache
+        import atlas_service
+
+        def _warm_atlas():
+            data = atlas_service.get_atlas_analytics_data(force_refresh=False, universe="ALL_NSE_EQ")
+            try:
+                import market_data_engine
+                last_sync_date = market_data_engine.get_last_synced_trading_date()
+            except Exception:
+                last_sync_date = None
+            data["quotes_updated_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S IST")
+            data["last_synced_at"] = last_sync_date or datetime.now().strftime("%Y-%m-%d")
+            return data
+
+        response_cache.warm_key(
+            "breadth:ALL_NSE_EQ",
+            lambda: breadth_service.get_market_breadth_data(force_refresh=False, universe="ALL_NSE_EQ"),
+        )
+        response_cache.warm_key("atlas:ALL_NSE_EQ", _warm_atlas)
+        response_cache.warm_key(
+            "sector_ema_ts:40w:52",
+            lambda: breadth_service.get_sector_ema_breadth_timeseries(ema_period="40w", weeks=52),
+        )
+        response_cache.warm_key(
+            "rsi:ALL_NSE_EQ",
+            lambda: rsi_service.get_rsi_summary(force_refresh=False, universe="ALL_NSE_EQ"),
+        )
+        response_cache.warm_key(
+            "indices:tracker",
+            lambda: get_all_indices_tracker_data(force_refresh=False),
+        )
+        response_cache.warm_key(
+            "results:recent:5000",
+            lambda: get_recent_results_widgets(limit=5000, force_refresh=False),
+        )
+
+        # 3. Build overview snapshot if no persisted disk snapshot existed yet
+        if not restored:
+            _build_overview_summary(force_refresh=False)
+        logger.info("Startup RAM & gzip byte-cache warmup complete.")
+    except Exception as e:
+        logger.warning(f"Startup warmup worker warning: {e}")
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -219,6 +276,9 @@ async def lifespan(app: FastAPI):
             sync_pipeline.mark_bootstrap_ready()
     except Exception as e:
         logger.warning(f"Startup DB/bootstrap initialization warning: {e}")
+
+    # Launch non-blocking warmup thread so port 3000 opens immediately while RAM caches pre-load
+    threading.Thread(target=_startup_warmup_worker, name="startup-ram-warmup", daemon=True).start()
 
     _MARKET_LOOP_RUNNING = True
     bg_task = asyncio.create_task(_realtime_market_loop())
@@ -282,12 +342,19 @@ def get_index_ticker(index: str = Query("NIFTY", description="NIFTY or SENSEX"))
 
 @app.get("/api/indices")
 @app.get("/api/indices/tracker")
-def get_indices_tracker(force_refresh: bool = Query(False, description="Bypass cache and fetch latest")):
+def get_indices_tracker(request: Request, force_refresh: bool = Query(False, description="Bypass cache and fetch latest")):
     """
     Returns comprehensive index tracker across all NSE & BSE indices:
     CMP, Day Change %, 1-Week %, 1-Month %, 1-Year %, Index P/E, Total Market Cap.
     """
-    return get_all_indices_tracker_data(force_refresh=force_refresh)
+    ttl = 60.0 if is_indian_market_open() else 300.0
+    return response_cache.serve(
+        request,
+        "indices:tracker",
+        lambda: get_all_indices_tracker_data(force_refresh=force_refresh),
+        ttl_seconds=ttl,
+        force_refresh=force_refresh,
+    )
 
 
 @app.get("/api/indices/{index_sym}/detail")
@@ -758,19 +825,30 @@ def get_portfolio_tax_summary_endpoint(port_id: str):
 
 
 @app.get("/api/atlas/data")
-def get_atlas_analytics_route(force_refresh: bool = False, universe: str = Query("ALL_NSE_EQ")):
+def get_atlas_analytics_route(request: Request, force_refresh: bool = False, universe: str = Query("ALL_NSE_EQ")):
     """Returns complete Atlas Analytics quantitative breadth and multi-timeframe screener data."""
     try:
         import atlas_service
-        data = atlas_service.get_atlas_analytics_data(force_refresh=force_refresh, universe=universe)
-        try:
-            import market_data_engine
-            last_sync_date = market_data_engine.get_last_synced_trading_date()
-        except Exception:
-            last_sync_date = None
-        data["quotes_updated_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S IST")
-        data["last_synced_at"] = last_sync_date or datetime.now().strftime("%Y-%m-%d")
-        return data
+
+        def _build_atlas():
+            data = atlas_service.get_atlas_analytics_data(force_refresh=force_refresh, universe=universe)
+            try:
+                import market_data_engine
+                last_sync_date = market_data_engine.get_last_synced_trading_date()
+            except Exception:
+                last_sync_date = None
+            data["quotes_updated_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S IST")
+            data["last_synced_at"] = last_sync_date or datetime.now().strftime("%Y-%m-%d")
+            return data
+
+        ttl = 120.0 if is_indian_market_open() else 600.0
+        return response_cache.serve(
+            request,
+            f"atlas:{universe}",
+            _build_atlas,
+            ttl_seconds=ttl,
+            force_refresh=force_refresh,
+        )
     except Exception as e:
         logger.error(f"Error fetching atlas analytics: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -814,9 +892,15 @@ def remove_portfolio_symbol(port_id: str, symbol: str):
 
 
 @app.get("/api/results/recent")
-def get_recent_results(limit: int = Query(2000, ge=1, le=5000), force_refresh: bool = Query(False)):
-    """Returns structured quarterly results announcements as short widget cards with instant local caching."""
-    return get_recent_results_widgets(limit=limit, force_refresh=force_refresh)
+def get_recent_results(request: Request, limit: int = Query(5000, ge=1, le=5000), force_refresh: bool = Query(False)):
+    """Returns structured quarterly results announcements as short widget cards with pre-serialized ETag caching."""
+    return response_cache.serve(
+        request,
+        f"results:recent:{limit}",
+        lambda: get_recent_results_widgets(limit=limit, force_refresh=force_refresh),
+        ttl_seconds=90.0,
+        force_refresh=force_refresh,
+    )
 
 
 @app.post("/api/results/sync-quarter")
@@ -908,6 +992,7 @@ def get_stock_result_highlight(symbol: str):
 
 @app.get("/api/breadth/summary")
 def get_breadth_summary(
+    request: Request,
     force_refresh: bool = Query(False, description="Bypass cache and recalculate"),
     universe: str = Query("ALL_NSE_EQ", description="Universe scope: ALL_NSE_EQ, ALL_NSE_PLUS_SME, LIQUID_1CR, NIFTY_500")
 ):
@@ -920,7 +1005,14 @@ def get_breadth_summary(
     - Sectoral breadth rankings & heatmap
     - Curated TheWrap scanners (Above 50/200 DMA, Minervini, 52W Highs, DII buying)
     """
-    return breadth_service.get_market_breadth_data(force_refresh=force_refresh, universe=universe)
+    ttl = 120.0 if is_indian_market_open() else 600.0
+    return response_cache.serve(
+        request,
+        f"breadth:{universe}",
+        lambda: breadth_service.get_market_breadth_data(force_refresh=force_refresh, universe=universe),
+        ttl_seconds=ttl,
+        force_refresh=force_refresh,
+    )
 
 
 @app.get("/api/breadth/scanner/{scanner_id}")
@@ -946,6 +1038,7 @@ def get_scanners_alias(force_refresh: bool = Query(False)):
 
 @app.get("/api/rsi/summary")
 def get_rsi_summary_endpoint(
+    request: Request,
     force_refresh: bool = Query(False, description="Bypass cache and recalculate"),
     universe: str = Query("ALL_NSE_EQ", description="Universe scope: ALL_NSE_EQ, ALL_NSE_PLUS_SME, LIQUID_1CR, NIFTY_500")
 ):
@@ -956,19 +1049,26 @@ def get_rsi_summary_endpoint(
     - Stock RSI rankings, momentum tiers, and relative spread vs broader market
     - Top RSI leaders (> 70), bullish momentum (60-70), and oversold (< 40)
     """
-    return rsi_service.get_rsi_summary(force_refresh=force_refresh, universe=universe)
+    ttl = 180.0 if is_indian_market_open() else 600.0
+    return response_cache.serve(
+        request,
+        f"rsi:{universe}",
+        lambda: rsi_service.get_rsi_summary(force_refresh=force_refresh, universe=universe),
+        ttl_seconds=ttl,
+        force_refresh=force_refresh,
+    )
 
 
 @app.get("/api/rsi/sectors")
-def get_rsi_sectors_alias(force_refresh: bool = Query(False), universe: str = Query("ALL_NSE_EQ")):
+def get_rsi_sectors_alias(request: Request, force_refresh: bool = Query(False), universe: str = Query("ALL_NSE_EQ")):
     """Returns sectoral RSI rankings and momentum analytics."""
-    return rsi_service.get_rsi_summary(force_refresh=force_refresh, universe=universe)
+    return get_rsi_summary_endpoint(request=request, force_refresh=force_refresh, universe=universe)
 
 
 @app.get("/api/rsi/data")
-def get_rsi_data_alias(force_refresh: bool = Query(False), universe: str = Query("ALL_NSE_EQ")):
+def get_rsi_data_alias(request: Request, force_refresh: bool = Query(False), universe: str = Query("ALL_NSE_EQ")):
     """Unified RSI analytics endpoint alias for sector momentum and rankings."""
-    return rsi_service.get_rsi_summary(force_refresh=force_refresh, universe=universe)
+    return get_rsi_summary_endpoint(request=request, force_refresh=force_refresh, universe=universe)
 
 
 @app.get("/api/rsi/transition")
@@ -986,6 +1086,16 @@ def get_rsi_transition_endpoint(
     return rsi_service.get_rsi_transition_series(target, lookback=lookback)
 
 
+@app.get("/api/rsi/stock-rrg/{symbol}")
+def get_rsi_stock_rrg_endpoint(
+    symbol: str,
+    model: str = Query("jdk_rrg", description="RRG analytical model: jdk_rrg, vol_adjusted, breadth_momentum"),
+    timeframe: str = Query("10W", description="Lookback timeframe: 10D, 20D, 40D, 10W, 20W, 40W")
+):
+    """Computes authentic RRG scatter coordinates & 6-period trail for any listed NSE equity on demand."""
+    return rsi_service.get_stock_rrg_point(symbol, model=model, timeframe=timeframe)
+
+
 _OVERVIEW_SUMMARY_CACHE: Dict[str, Any] = {"data": None, "time": 0, "version": 0}
 _OVERVIEW_REFRESH_LOCK = threading.Lock()
 _OVERVIEW_COLD_BUILD_LOCK = threading.Lock()
@@ -998,10 +1108,11 @@ _OVERVIEW_SCHEMA_VERSION = 3
 
 
 def clear_overview_cache():
-    """Clears in-memory and on-disk overview summary snapshots."""
+    """Clears in-memory, byte-cache, and on-disk overview summary snapshots."""
     _OVERVIEW_SUMMARY_CACHE["data"] = None
     _OVERVIEW_SUMMARY_CACHE["time"] = 0
     _OVERVIEW_SUMMARY_CACHE["version"] = 0
+    response_cache.invalidate()
     try:
         path = get_data_path("overview_summary_cache.json")
         if path.exists():
@@ -1091,6 +1202,142 @@ def _queue_overview_refresh(force_refresh: bool = False) -> bool:
             return False
         return True
 
+def _overlay_fresh_live_quotes(overview: Dict[str, Any], force_live: bool = False, timeout_sec: float = 3.0) -> str:
+    """
+    Fast Live-Quote Lane: fetches fresh benchmark + India VIX quotes in a single parallel batch
+    capped at `timeout_sec` when Indian markets are open (or `force_live=True`), overlaying fresh
+    live numbers onto the pre-warmed Overview payload.
+    When markets are closed and a verified EOD closing snapshot exists, returns immediately as
+    `verified_eod` without stalling on unchanging upstream feeds.
+    """
+    import quote_service
+    from concurrent.futures import ThreadPoolExecutor
+
+    is_open = quote_service.is_indian_market_open()
+    if not is_open and not force_live:
+        return "verified_eod"
+
+    live_syms = ["^NSEI", "^BSESN", "^NSEBANK", "^CNXIT", "^INDIAVIX"]
+    fresh_quotes: Dict[str, Dict[str, Any]] = {}
+    status = "live"
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            fut = pool.submit(quote_service.get_live_quotes_batch, live_syms, True)
+            fresh_quotes = fut.result(timeout=timeout_sec) or {}
+    except Exception as e:
+        logger.debug("Fast live-quote batch timed out or delayed (%.1fs cap): %s", timeout_sec, e)
+        status = "delayed_fallback"
+
+    if not fresh_quotes:
+        return "delayed_fallback" if is_open else "verified_eod"
+
+    # Overlay fresh quotes onto benchmarks in-place (copy list to avoid mutating shared cache dict)
+    benchmarks = [dict(b) for b in (overview.get("benchmarks") or [])]
+    updated_any = False
+    for b in benchmarks:
+        sym = b.get("symbol")
+        lq = fresh_quotes.get(sym) if sym else None
+        if lq and lq.get("cmp"):
+            b["cmp"] = float(lq["cmp"])
+            if lq.get("change") is not None:
+                b["change"] = float(lq["change"])
+            if lq.get("change_pct") is not None:
+                b["pct"] = float(lq["change_pct"])
+            if lq.get("prev_close") is not None:
+                b["prev_close"] = float(lq["prev_close"])
+            updated_any = True
+    if updated_any:
+        overview["benchmarks"] = benchmarks
+
+    vix_lq = fresh_quotes.get("^INDIAVIX")
+    if vix_lq and vix_lq.get("cmp"):
+        vix_val = float(vix_lq["cmp"])
+        vix_chg = float(vix_lq["change_pct"]) if vix_lq.get("change_pct") is not None else None
+        vix_regime = (
+            "Low Volatility / Complacency" if vix_val < 15.0
+            else ("Normal / Orderly Range" if vix_val <= 20.0
+                  else ("Elevated Risk / Hedging" if vix_val <= 26.0 else "High Volatility / Risk-Off"))
+        )
+        vix_color = "emerald" if vix_val < 15.0 else ("blue" if vix_val <= 20.0 else ("amber" if vix_val <= 26.0 else "rose"))
+        overview["marketPulse"] = {
+            "vix": {
+                "val": vix_val,
+                "change_pct": vix_chg,
+                "change_formatted": f"{vix_chg:+.2f}%" if vix_chg is not None else None,
+                "regime": vix_regime,
+                "color": vix_color,
+            }
+        }
+        updated_any = True
+
+    if updated_any:
+        overview["quotes_updated_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S IST")
+        overview["updatedAt"] = datetime.now().strftime("%H:%M:%S")
+        return "live"
+    return status
+
+
+@app.get("/api/bootstrap/overview")
+def get_bootstrap_overview(
+    live: bool = Query(True, description="Fetch fresh live benchmark quotes before returning"),
+    force_refresh: bool = Query(False, description="Force fresh live quotes & queue overview refresh"),
+    index: str = Query("NIFTY", description="Initial header ticker index (NIFTY or SENSEX)"),
+):
+    """
+    Unified single-request bootstrap endpoint replacing 5 redundant startup API calls
+    (overview, watchlists, portfolios, index ticker, market status).
+    Honors live-quotes-first: overlays fresh batch quotes onto pre-warmed analytical summaries
+    within a strict 3s latency budget.
+    """
+    import quote_service
+    from concurrent.futures import ThreadPoolExecutor
+
+    overview = dict(get_overview_summary(force_refresh=force_refresh))
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        f_live = pool.submit(_overlay_fresh_live_quotes, overview, force_refresh, 3.0) if live else None
+        f_wl = pool.submit(get_all_watchlists_meta)
+        f_port = pool.submit(portfolio_service.get_all_portfolios_meta)
+        f_ticker = pool.submit(get_index_ticker_data, index)
+
+        live_status = "verified_eod"
+        if f_live is not None:
+            try:
+                live_status = f_live.result(timeout=3.5)
+            except Exception:
+                live_status = "delayed_fallback"
+
+        try:
+            watchlists_meta = f_wl.result(timeout=2.0)
+        except Exception:
+            watchlists_meta = []
+        try:
+            portfolios_meta = f_port.result(timeout=2.0)
+        except Exception:
+            portfolios_meta = []
+        try:
+            ticker_data = f_ticker.result(timeout=2.5)
+        except Exception:
+            ticker_data = None
+
+    return {
+        "overview": overview,
+        "watchlists": watchlists_meta,
+        "portfolios": portfolios_meta,
+        "indexTicker": ticker_data,
+        "marketStatus": overview.get("marketStatus") or quote_service.get_market_status(),
+        "liveQuoteStatus": live_status,
+        "snapshotVersion": overview.get("snapshotVersion", quote_service.get_snapshot_version()),
+        "cacheStats": response_cache.stats(),
+    }
+
+
+@app.get("/api/cache/stats")
+def get_server_cache_stats():
+    """Returns pre-serialized byte cache metadata for diagnostics."""
+    return {"entries": response_cache.stats()}
+
+
 @app.get("/api/overview/summary")
 def get_overview_summary(force_refresh: bool = Query(False, description="Bypass cache and recalculate")):
     """Serve cached overview immediately and refresh stale snapshots in the background."""
@@ -1135,7 +1382,8 @@ def _build_overview_summary(force_refresh: bool = False):
     import quote_service
     current_version = quote_service.get_snapshot_version()
 
-    # Run independent heavy overview subsystems in parallel to eliminate 40s+ sequential blocking
+    # Run ALL overview subsystems in parallel with bounded external-feed timeouts so
+    # an unresponsive external exchange endpoint can never block Overview for 30+ seconds.
     from concurrent.futures import ThreadPoolExecutor
     import overview_visuals_service
     import atlas_service
@@ -1147,7 +1395,16 @@ def _build_overview_summary(force_refresh: bool = False):
             logger.warning(f"Overview parallel task {getattr(fn, '__name__', fn)} error: {e}")
             return default
 
-    with ThreadPoolExecutor(max_workers=6) as pool:
+    def _get_res(fut, timeout_s, default):
+        try:
+            res = fut.result(timeout=timeout_s)
+            return default if res is None else res
+        except Exception as e:
+            logger.debug(f"Overview task timed out after {timeout_s}s: {e}")
+            return default
+
+    pool = ThreadPoolExecutor(max_workers=12)
+    try:
         f_wl = pool.submit(_safe_call, get_all_watchlists_comparison, force_refresh=force_refresh, default={})
         f_movers = pool.submit(_safe_call, overview_visuals_service.get_canonical_market_movers, force_refresh=force_refresh, default={})
         f_indices = pool.submit(_safe_call, get_all_indices_tracker_data, force_refresh=force_refresh, default=[])
@@ -1157,16 +1414,28 @@ def _build_overview_summary(force_refresh: bool = False):
         f_lead = pool.submit(_safe_call, overview_visuals_service.get_multi_timeframe_return_leaderboards, default={})
         f_sec30 = pool.submit(_safe_call, overview_visuals_service.get_sector_30d_movement, force_refresh=False, default={})
         f_atlas = pool.submit(_safe_call, atlas_service.get_atlas_analytics_data, force_refresh=force_refresh, default={})
+        f_deals = pool.submit(_safe_call, get_recent_market_deals, deal_type="ALL", limit=5, default=[])
+        f_filings = pool.submit(_safe_call, get_all_filings, days_back=7, default=[])
+        f_idx_br = pool.submit(_safe_call, get_index_breadth_summary, default={})
+        f_flows = pool.submit(_safe_call, breadth_service.get_institutional_flows, default={})
+        f_results = pool.submit(_safe_call, get_recent_results_widgets, limit=6, default=[])
 
-        wl_comp = f_wl.result() or {}
-        movers = f_movers.result() or {}
-        all_indices = f_indices.result() or []
-        port_comp = f_port.result() or {}
-        rsi_data = f_rsi.result() or {}
-        b_summary = f_breadth.result() or {}
-        return_lead = f_lead.result() or {}
-        sector_30d_hist = f_sec30.result() or {}
-        atlas_data = f_atlas.result() or {}
+        wl_comp = _get_res(f_wl, 6.0, {})
+        movers = _get_res(f_movers, 6.0, {})
+        all_indices = _get_res(f_indices, 6.0, [])
+        port_comp = _get_res(f_port, 5.0, {})
+        rsi_data = _get_res(f_rsi, 12.0, {})
+        b_summary = _get_res(f_breadth, 12.0, {})
+        return_lead = _get_res(f_lead, 6.0, {})
+        sector_30d_hist = _get_res(f_sec30, 5.0, {})
+        atlas_data = _get_res(f_atlas, 12.0, {})
+        deals_raw = _get_res(f_deals, 3.5, [])
+        filings_raw = _get_res(f_filings, 3.5, [])
+        index_breadths = _get_res(f_idx_br, 3.5, {})
+        inst_flows = _get_res(f_flows, 3.5, {})
+        recent_results = _get_res(f_results, 3.5, [])
+    finally:
+        pool.shutdown(wait=False)
 
     watchlists = wl_comp.get("watchlists", [])
     breadth = wl_comp.get("marketBreadth", {})
@@ -1287,9 +1556,8 @@ def _build_overview_summary(force_refresh: bool = False):
         "bottom": sorted_sectors[-4:][::-1]
     }
 
-    # 3. Recent Institutional Deals
+    # 3. Recent Institutional Deals (already fetched in parallel above)
     try:
-        deals_raw = get_recent_market_deals(deal_type="ALL", limit=5)
         recent_deals = [
             {
                 "date": d.get("date"),
@@ -1309,9 +1577,8 @@ def _build_overview_summary(force_refresh: bool = False):
     except Exception:
         recent_deals = []
 
-    # 4. Recent Filings (Market and Watchlist Announcements)
+    # 4. Recent Filings (Market and Watchlist Announcements — already fetched in parallel above)
     try:
-        filings_raw = get_all_filings(days_back=7)
         recent_filings = [
             {
                 "symbol": f.get("symbol"),
@@ -1354,14 +1621,11 @@ def _build_overview_summary(force_refresh: bool = False):
         recent_filings = []
         recent_wl_filings = []
 
-    try:
-        index_breadths = get_index_breadth_summary()
-    except Exception:
+    if not isinstance(index_breadths, dict):
         index_breadths = {}
 
-    # Universe-wide Advance/Decline alignment with breadth_service (b_summary already fetched in parallel)
+    # Universe-wide Advance/Decline alignment with breadth_service (already fetched in parallel)
     try:
-        inst_flows = breadth_service.get_institutional_flows()
         m_conditions = b_summary.get("summary", {}).get("conditions")
         m_trin = b_summary.get("summary", {}).get("trin")
         part_matrix = b_summary.get("participation_matrix")
@@ -1377,7 +1641,6 @@ def _build_overview_summary(force_refresh: bool = False):
             "ratio": float(ad_info.get("ratio") or breadth.get("ratio", 1.0))
         }
     except Exception:
-        inst_flows = {}
         m_conditions = {}
         m_trin = 1.0
         part_matrix = {}
@@ -1393,11 +1656,6 @@ def _build_overview_summary(force_refresh: bool = False):
         }
 
     index_breadths["ALL"] = universe_breadth
-
-    try:
-        recent_results = get_recent_results_widgets(limit=6)
-    except Exception:
-        recent_results = []
 
     portfolios_list = port_comp.get("portfolios", [])
 
@@ -1523,14 +1781,15 @@ def _build_overview_summary(force_refresh: bool = False):
 
 
 @app.get("/api/overview/stream")
-async def overview_stream():
+async def overview_stream(client_version: int = Query(-1, description="Client's already-rendered snapshotVersion")):
     """
     Server-Sent Events (SSE) endpoint streaming real-time Overview updates
     whenever quote_service snapshotVersion advances or market updates.
+    Emits each snapshot ONCE and skips redundant initial push when client already holds current version.
     """
     async def event_generator():
         yield "event: connected\ndata: {\"status\": \"connected\"}\n\n"
-        last_version = -1
+        last_version = client_version
         while True:
             try:
                 import quote_service
@@ -1538,12 +1797,11 @@ async def overview_stream():
                 if curr_version != last_version:
                     data = await asyncio.to_thread(get_overview_summary, False)
                     last_version = curr_version
-                    payload = json.dumps(data)
+                    payload = json.dumps(data, separators=(",", ":"), default=str)
                     yield f"event: overview\ndata: {payload}\n\n"
-                    yield f"data: {payload}\n\n"
                 else:
                     yield ": ping\n\n"
-                await asyncio.sleep(4.0)
+                await asyncio.sleep(6.0 if quote_service.is_indian_market_open() else 20.0)
             except asyncio.CancelledError:
                 break
             except Exception as e:
@@ -1716,6 +1974,7 @@ def stock_deals(symbol: str):
 
 @app.get("/api/deals/market")
 def market_deals(
+    request: Request,
     exchange: str = Query("ALL", description="ALL, NSE, or BSE"),
     type: str = Query("ALL", description="ALL, BULK, or BLOCK"),
     year: str = Query("ALL", description="ALL, 2026, 2025, 2024, 2023"),
@@ -1730,18 +1989,29 @@ def market_deals(
     """
     Returns filtered Bulk and Block deals executed across NSE & BSE with multi-year historical archives.
     """
-    return get_market_deals_filtered(
-        exchange=exchange,
-        deal_type=type,
-        year=year,
-        category=category,
-        trade_nature=trade_nature,
-        is_intraday=is_intraday,
-        tracked_only=tracked_only,
-        search=search or "",
-        limit=limit,
-        offset=offset
-    )
+    def _fetch_deals():
+        return get_market_deals_filtered(
+            exchange=exchange,
+            deal_type=type,
+            year=year,
+            category=category,
+            trade_nature=trade_nature,
+            is_intraday=is_intraday,
+            tracked_only=tracked_only,
+            search=search or "",
+            limit=limit,
+            offset=offset
+        )
+
+    # Cache unfiltered default queries via pre-serialized ETag byte cache for instant tab switches
+    if not search and offset == 0 and is_intraday is None and exchange == "ALL" and type == "ALL" and year == "ALL" and category == "ALL" and trade_nature == "ALL":
+        return response_cache.serve(
+            request,
+            f"deals:market:tracked={int(tracked_only)}:limit={limit}",
+            _fetch_deals,
+            ttl_seconds=120.0,
+        )
+    return _fetch_deals()
 
 
 @app.get("/api/deals/stats")
@@ -1825,12 +2095,19 @@ def force_sync_deals():
 
 @app.get("/api/breadth/sector-ema-timeseries")
 def get_sector_ema_breadth_timeseries_endpoint(
+    request: Request,
     ema: str = Query("40w", description="Weekly EMA period: 4w, 20w, 30w, 40w, 52w, high52, low52, early"),
     weeks: int = Query(52, ge=8, le=104, description="Number of weeks to return"),
 ):
     """Returns weekly historical % of stocks above the selected weekly EMA for all sectors."""
     import breadth_service
-    return breadth_service.get_sector_ema_breadth_timeseries(ema_period=ema, weeks=weeks)
+    ttl = 180.0 if is_indian_market_open() else 900.0
+    return response_cache.serve(
+        request,
+        f"sector_ema_ts:{ema}:{weeks}",
+        lambda: breadth_service.get_sector_ema_breadth_timeseries(ema_period=ema, weeks=weeks),
+        ttl_seconds=ttl,
+    )
 
 
 @app.get("/api/system/health")
@@ -2097,7 +2374,18 @@ def get_idea_convergence(
 @app.middleware("http")
 async def add_cache_control_header(request, call_next):
     response = await call_next(request)
-    if request.url.path.startswith("/api/") or request.url.path in ("/", "/static/app.js", "/static/index.html", "/static/styles.css", "/static/sw.js"):
+    path = request.url.path
+    has_version_qs = bool(request.query_params.get("v"))
+    if path.startswith("/static/") and has_version_qs and path != "/static/sw.js":
+        # Versioned static bundles (?v=4.9.0) are immutable — cache in browser disk cache for 0ms repeat loads
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    elif path.startswith("/api/"):
+        # Preserve ETag / 304 conditional revalidation headers when set by response_cache
+        if "etag" in response.headers:
+            response.headers["Cache-Control"] = "no-cache"
+        elif "cache-control" not in response.headers:
+            response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    elif path in ("/", "/static/index.html", "/static/sw.js"):
         response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"

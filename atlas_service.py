@@ -25,35 +25,89 @@ logger = logging.getLogger("atlas_service")
 
 _ATLAS_CACHE: Dict[str, Any] = {"data": None, "time": 0, "version": 0}
 _ATLAS_LOCK = threading.Lock()
-_ATLAS_SCHEMA_VERSION = 3
+_ATLAS_SCHEMA_VERSION = 5
 _INDUSTRY_MAP_CACHE: Optional[Dict[str, str]] = None
 
 SECTOR_CANONICAL_MAP = {
     "Telecom": "Telecommunication",
     "Telecommunications": "Telecommunication",
-    "Automobile": "Automobile and Auto Components",
-    "Automobiles": "Automobile and Auto Components",
-    "Auto": "Automobile and Auto Components",
-    "Auto Ancillary": "Automobile and Auto Components",
-    "FMCG": "Fast Moving Consumer Goods",
-    "Power & Utilities": "Power",
-    "Utilities": "Power",
+    "Automobile": "Automobile & Components",
+    "Automobiles": "Automobile & Components",
+    "Auto": "Automobile & Components",
+    "Auto Ancillary": "Automobile & Components",
+    "Automobile and Auto Components": "Automobile & Components",
+    "FMCG": "Consumer & FMCG",
+    "Fast Moving Consumer Goods": "Consumer & FMCG",
+    "Consumer Staples": "Consumer & FMCG",
+    "Power & Utilities": "Energy, Oil & Power",
+    "Utilities": "Energy, Oil & Power",
+    "Power": "Energy, Oil & Power",
+    "Oil & Gas": "Energy, Oil & Power",
+    "Oil Gas & Consumable Fuels": "Energy, Oil & Power",
+    "Energy": "Energy, Oil & Power",
     "Financial": "Financial Services",
     "Finance": "Financial Services",
+    "Banking": "Financial Services",
+    "Banks": "Financial Services",
+    "NBFC": "Financial Services",
+    "Insurance": "Financial Services",
     "IT": "Information Technology",
     "IT Services": "Information Technology",
-    "Pharma": "Healthcare",
-    "Pharmaceuticals": "Healthcare",
-    "Defense Aerospace": "Aerospace & Defence",
-    "Electricals": "Capital Goods",
-    "Qsr Restaurants": "Consumer Services",
-    "Textiles & Apparels": "Textiles & Apparels",
-    "Textile": "Textiles & Apparels",
+    "Technology": "Information Technology",
+    "Software": "Information Technology",
+    "Pharma": "Healthcare & Pharma",
+    "Pharmaceuticals": "Healthcare & Pharma",
+    "Healthcare": "Healthcare & Pharma",
+    "Defense Aerospace": "Capital Goods & Infra",
+    "Aerospace & Defence": "Capital Goods & Infra",
+    "Capital Goods": "Capital Goods & Infra",
+    "Construction": "Capital Goods & Infra",
+    "Infrastructure": "Capital Goods & Infra",
+    "Engineering": "Capital Goods & Infra",
+    "Electricals": "Capital Goods & Infra",
+    "Qsr Restaurants": "Consumer Services & Durables",
+    "Consumer Services": "Consumer Services & Durables",
+    "Consumer Durables": "Consumer Services & Durables",
+    "Retail": "Consumer Services & Durables",
+    "Hospitality": "Consumer Services & Durables",
+    "Services & Hospitality": "Consumer Services & Durables",
+    "Consumer Discretionary": "Consumer Services & Durables",
+    "Media": "Consumer Services & Durables",
+    "Media & Entertainment": "Consumer Services & Durables",
+    "Media Entertainment & Publication": "Consumer Services & Durables",
+    "Textiles & Apparels": "Textiles & Packaging",
+    "Textiles": "Textiles & Packaging",
+    "Textile": "Textiles & Packaging",
+    "Packaging": "Textiles & Packaging",
+    "Forest Materials": "Textiles & Packaging",
+    "Forest Materials & Paper": "Textiles & Packaging",
     "Metals": "Metals & Mining",
     "Mining": "Metals & Mining",
-    "Oil & Gas": "Oil Gas & Consumable Fuels",
-    "Petrochemicals": "Chemicals",
+    "Steel": "Metals & Mining",
+    "Metals & Minerals": "Metals & Mining",
+    "Metals Mining & Materials": "Metals & Mining",
+    "Cement": "Capital Goods & Infra",
+    "Construction Materials": "Capital Goods & Infra",
+    "Chemicals": "Chemicals & Agrochem",
+    "Agrochemicals": "Chemicals & Agrochem",
+    "Fertilizers": "Chemicals & Agrochem",
+    "Petrochemicals": "Chemicals & Agrochem",
+    "Logistics": "Logistics & Services",
+    "Services": "Logistics & Services",
+    "Transportation": "Logistics & Services",
+    "Transportation & Logistics": "Logistics & Services",
+    "Realty": "Real Estate",
 }
+
+def canonicalize_sector_name(raw_sector: Optional[str], raw_industry: Optional[str] = None) -> str:
+    sec = str(raw_sector or "").strip()
+    mapped = SECTOR_CANONICAL_MAP.get(sec, sec) if sec else "Unclassified"
+    if mapped in ("", "Unclassified", "General", "Other", "Diversified") and raw_industry:
+        ind = str(raw_industry or "").strip()
+        ind_mapped = SECTOR_CANONICAL_MAP.get(ind)
+        if ind_mapped:
+            return ind_mapped
+    return mapped or "Unclassified"
 
 
 def _is_syncing() -> bool:
@@ -861,8 +915,8 @@ def _compute_atlas_analytics_data(universe: str, current_version: int, disk_cach
     # 3. Dynamic Sector Weekly EMA Matrix & 40W Ranking
     sector_buckets: Dict[str, List[Dict[str, Any]]] = {}
     for s in active_stocks:
-        raw_sec = s.get("sector") or "Diversified"
-        sec = SECTOR_CANONICAL_MAP.get(raw_sec, raw_sec)
+        raw_sec = s.get("sector") or "Unclassified"
+        sec = canonicalize_sector_name(raw_sec, s.get("industry"))
         s["sector"] = sec
         if sec not in sector_buckets:
             sector_buckets[sec] = []
@@ -871,7 +925,7 @@ def _compute_atlas_analytics_data(universe: str, current_version: int, disk_cach
     sector_results: List[Dict[str, Any]] = []
     for sec_name, s_list in sector_buckets.items():
         cnt = len(s_list)
-        if cnt < 5 or sec_name in ("Diversified", "General", "Equities"):
+        if cnt < 5 or sec_name in ("Unclassified", "Diversified", "General", "Equities", "Other"):
             continue
 
         ab_10w = sum(1 for x in s_list if x.get("above_10w", x.get("above_50", False)))

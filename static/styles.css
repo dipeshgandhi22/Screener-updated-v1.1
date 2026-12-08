@@ -888,44 +888,89 @@ th.sorted-desc {
 /* ==========================================
    Sticky Left Column for Financial Workstations
    ========================================== */
-.sticky-first-col th:first-child,
-.sticky-first-col td:first-child {
-  position: sticky;
-  left: 0;
-  z-index: 15;
+.sticky-first-col {
+  border-collapse: separate;
+  border-spacing: 0;
 }
 
-.sticky-first-col td:first-child {
-  background-color: #ffffff;
+.sticky-first-col th,
+.sticky-first-col td {
+  vertical-align: middle;
 }
 
-.dark .sticky-first-col td:first-child {
-  background-color: #0f172a;
+/* Enable sticky first column on desktop viewports only; on smaller screens allow clean
+   unobstructed horizontal scrolling so columns never collide or overlap */
+@media (min-width: 1024px) {
+  .sticky-first-col th:first-child,
+  .sticky-first-col td:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 15;
+  }
+
+  .sticky-first-col th:first-child {
+    z-index: 25;
+    background-color: #f8fafc;
+  }
+
+  .dark .sticky-first-col th:first-child {
+    background-color: #1e293b;
+  }
+
+  .sticky-first-col td:first-child {
+    background-color: #ffffff;
+  }
+
+  .dark .sticky-first-col td:first-child {
+    background-color: #0f172a;
+  }
+
+  .sticky-first-col tbody tr:hover td:first-child {
+    background-color: #f8fafc;
+  }
+
+  .dark .sticky-first-col tbody tr:hover td:first-child {
+    background-color: #1e293b;
+  }
+
+  .sticky-first-col td:first-child::after,
+  .sticky-first-col th:first-child::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: -1px;
+    bottom: 0;
+    width: 6px;
+    background: linear-gradient(to right, rgba(15, 23, 42, 0.08), transparent);
+    border-left: 1px solid rgba(148, 163, 184, 0.18);
+    pointer-events: none;
+  }
+
+  .dark .sticky-first-col td:first-child::after,
+  .dark .sticky-first-col th:first-child::after {
+    background: linear-gradient(to right, rgba(0, 0, 0, 0.35), transparent);
+    border-left: 1px solid rgba(51, 65, 85, 0.45);
+  }
 }
 
-.sticky-first-col tbody tr:hover td:first-child {
-  background-color: #f8fafc;
+@media (max-width: 1023px) {
+  .sticky-first-col th:first-child,
+  .sticky-first-col td:first-child {
+    position: static;
+  }
 }
 
-.dark .sticky-first-col tbody tr:hover td:first-child {
-  background-color: #1e293b;
+#atlasMainTable {
+  width: 100%;
+  min-width: 1080px;
 }
 
-.sticky-first-col td:first-child::after,
-.sticky-first-col th:first-child::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: 4px;
-  background: linear-gradient(to right, rgba(0,0,0,0.06), transparent);
-  pointer-events: none;
+#atlasMainTable th {
+  white-space: nowrap;
 }
 
-.dark .sticky-first-col td:first-child::after,
-.dark .sticky-first-col th:first-child::after {
-  background: linear-gradient(to right, rgba(0,0,0,0.3), transparent);
+#atlasMainTable td {
+  vertical-align: middle;
 }
 
 /* ==========================================

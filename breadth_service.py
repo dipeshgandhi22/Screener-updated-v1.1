@@ -644,6 +644,7 @@ def _load_universe_constituents(universe: str = "ALL_NSE_EQ") -> List[Dict[str, 
 
 
 _SECTOR_EMA_TS_CACHE: Dict[str, Any] = {}
+_SECTOR_EMA_TS_SCHEMA_VERSION = 2
 
 
 def get_sector_ema_breadth_timeseries(
@@ -654,9 +655,12 @@ def get_sector_ema_breadth_timeseries(
 ) -> Dict[str, Any]:
     """
     Computes a smoothed weekly historical time-series of '% of Stocks Above N-Week EMA'
-    for sectors with >= min_stocks constituents using daily_bars in market_cache.db.
+    across canonical NSE sectors (excluding ETFs/liquid funds and Unclassified shells)
+    using daily_bars in market_cache.db, with date-keyed disk persistence for <25ms reads.
     """
     import pandas as pd
+    from atlas_service import canonicalize_sector_name
+
     ema_key = str(ema_period or "40w").lower().strip()
     span_map = {"4w": 4, "10w": 10, "20w": 20, "30w": 30, "40w": 40, "52w": 52}
     span = span_map.get(ema_key, 40)
@@ -664,35 +668,71 @@ def get_sector_ema_breadth_timeseries(
     min_stocks = max(2, int(min_stocks or 5))
     smooth_span = max(1, int(smooth_span or 3))
 
-    cache_key = f"{ema_key}:{weeks}:m{min_stocks}:s{smooth_span}"
+    cache_key = f"{ema_key}:{weeks}:m{min_stocks}:s{smooth_span}:v{_SECTOR_EMA_TS_SCHEMA_VERSION}"
     now_ts = time.time()
     cached = _SECTOR_EMA_TS_CACHE.get(cache_key)
-    if cached and (now_ts - cached.get("time", 0) < 300):
+    if cached and (now_ts - cached.get("time", 0) < 600):
         return cached["data"]
+
+    # Check latest bar date & fast persistent disk cache first
+    latest_bar_date = None
+    try:
+        with market_data_engine.get_db_connection() as mconn:
+            row = mconn.execute("SELECT MAX(bar_date) FROM daily_bars WHERE close > 0").fetchone()
+            if row and row[0]:
+                latest_bar_date = str(row[0])[:10]
+    except Exception:
+        latest_bar_date = None
+
+    disk_cache_path = get_data_path(f"closing_sector_ema_ts_{ema_key}_{weeks}.json")
+    if latest_bar_date and disk_cache_path.exists():
+        try:
+            with open(disk_cache_path, "r", encoding="utf-8") as f:
+                disk_payload = json.load(f)
+            if (
+                isinstance(disk_payload, dict)
+                and disk_payload.get("schema_version") == _SECTOR_EMA_TS_SCHEMA_VERSION
+                and disk_payload.get("meta", {}).get("as_of") == latest_bar_date
+                and disk_payload.get("series")
+            ):
+                _SECTOR_EMA_TS_CACHE[cache_key] = {"time": now_ts, "data": disk_payload}
+                return disk_payload
+        except Exception:
+            pass
 
     try:
         with db.get_db_connection() as conn:
             sym_rows = conn.execute(
-                "SELECT symbol, sector FROM symbols WHERE is_active = 1 AND sector IS NOT NULL AND sector != ''"
+                "SELECT symbol, COALESCE(company_name, '') AS name, COALESCE(isin, '') AS isin, sector, industry FROM symbols WHERE is_active = 1"
             ).fetchall()
+
         sym_sector: Dict[str, str] = {}
+        pure_equity_set: set = set()
         for r in sym_rows:
-            clean = str(r["symbol"]).replace(".NS", "").replace(".BO", "").strip().upper()
-            if clean and clean not in sym_sector:
-                sym_sector[clean] = str(r["sector"]).strip()
+            clean = str(r["symbol"] or "").replace(".NS", "").replace(".BO", "").strip().upper()
+            if not clean or clean.startswith("^"):
+                continue
+            if db.is_etf_or_fund(clean, r["name"] or "", r["isin"] or ""):
+                continue
+            pure_equity_set.add(clean)
+            sec = canonicalize_sector_name(r["sector"], r["industry"])
+            if sec not in ("Unclassified", "Diversified", "General", "Equities", "Other"):
+                if clean not in sym_sector:
+                    sym_sector[clean] = sec
 
         if not sym_sector:
             return {"dates": [], "series": [], "ema": ema_key, "syncing": _is_syncing(), "meta": {"source": "terminal.db", "as_of": None, "freshness": "unavailable"}}
 
         with market_data_engine.get_db_connection() as mconn:
             df = pd.read_sql_query(
-                "SELECT symbol, bar_date, close FROM daily_bars WHERE close > 0 ORDER BY bar_date ASC",
+                "SELECT symbol, bar_date, close FROM daily_bars WHERE close > 0 AND symbol NOT LIKE '^%' ORDER BY bar_date ASC",
                 mconn,
             )
         if df.empty:
             return {"dates": [], "series": [], "ema": ema_key, "syncing": _is_syncing(), "meta": {"source": "market_cache.db", "as_of": None, "freshness": "unavailable"}}
 
         df["clean"] = df["symbol"].astype(str).str.replace(".NS", "", regex=False).str.replace(".BO", "", regex=False).str.strip().str.upper()
+        total_pure_equities_with_bars = int(df[df["clean"].isin(pure_equity_set)]["clean"].nunique()) if pure_equity_set else int(df["clean"].nunique())
         df = df[df["clean"].isin(sym_sector)]
         if df.empty:
             return {"dates": [], "series": [], "ema": ema_key, "syncing": _is_syncing(), "meta": {"source": "market_cache.db", "as_of": None, "freshness": "unavailable"}}
@@ -704,7 +744,7 @@ def get_sector_ema_breadth_timeseries(
             return {"dates": [], "series": [], "ema": ema_key, "syncing": _is_syncing(), "meta": {"source": "market_cache.db", "as_of": None, "freshness": "unavailable"}}
 
         if ema_key == "high52":
-            ref = weekly.rolling(window=52, min_periods=10).max() * 0.90
+            ref = weekly.rolling(window=52, min_periods=10).max() * 0.95
             above_mask = weekly >= ref
         elif ema_key == "low52":
             ref = weekly.rolling(window=52, min_periods=10).min() * 1.20
@@ -717,11 +757,11 @@ def get_sector_ema_breadth_timeseries(
             ema_df = weekly.ewm(span=span, adjust=False, min_periods=max(2, span // 3)).mean()
             above_mask = weekly >= ema_df
 
-        valid_mask = weekly.notna() & (above_mask.notna())
+        valid_mask = weekly.notna() & above_mask.notna()
         tail_idx = weekly.index[-weeks:]
         dates_out = [d.strftime("%Y-%m-%d") for d in tail_idx]
 
-        # Group columns by sector
+        # Group columns by canonical sector
         sec_cols: Dict[str, List[str]] = {}
         for col in weekly.columns:
             sec = sym_sector.get(col)
@@ -752,20 +792,29 @@ def get_sector_ema_breadth_timeseries(
                 for v in smoothed.values
             ]
             latest_pct = next((v for v in reversed(pcts) if v is not None), None)
+            prev_4w_pct = pcts[-5] if len(pcts) >= 5 and pcts[-5] is not None else latest_pct
+            delta_4w = round(latest_pct - prev_4w_pct, 1) if (latest_pct is not None and prev_4w_pct is not None) else 0.0
+            latest_above = int(numer.iloc[-1]) if len(numer) else 0
+            latest_valid = int(denom.iloc[-1]) if len(denom) else len(cols)
             series_out.append({
                 "sector": sec,
-                "count": len(cols),
+                "count": latest_valid or len(cols),
+                "above_count": latest_above,
                 "latest_pct": latest_pct,
+                "delta_4w": delta_4w,
                 "values": pcts,
             })
 
         series_out.sort(key=lambda x: (x["latest_pct"] is not None, x["latest_pct"] if x["latest_pct"] is not None else -1.0), reverse=True)
         latest_date = str(piv.index.max().strftime("%Y-%m-%d"))
         result = {
+            "schema_version": _SECTOR_EMA_TS_SCHEMA_VERSION,
             "dates": dates_out,
             "series": series_out,
             "ema": ema_key,
             "weeks": len(dates_out),
+            "total_universe_stocks": total_pure_equities_with_bars,
+            "classified_stocks": int(len(weekly.columns)),
             "meta": {
                 "source": "market_cache.db (weekly resampled daily_bars) + terminal.db",
                 "as_of": latest_date,
@@ -774,6 +823,11 @@ def get_sector_ema_breadth_timeseries(
             },
         }
         _SECTOR_EMA_TS_CACHE[cache_key] = {"time": now_ts, "data": result}
+        try:
+            with open(disk_cache_path, "w", encoding="utf-8") as f:
+                json.dump(result, f)
+        except Exception:
+            pass
         return result
     except Exception as e:
         logger.warning(f"Error computing sector EMA timeseries: {e}")

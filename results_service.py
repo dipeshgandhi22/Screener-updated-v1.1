@@ -2537,39 +2537,26 @@ def extract_widget_for_stock(symbol: str, filing_meta: Optional[Dict[str, Any]] 
         if now - cache_time < 3600:
             return cached_val
 
-    # 1. Fast in-memory lookup across cached results feed (exact symbol match first)
+    # 1. Fast in-memory lookup across cached results feed (STRICT exact symbol match ONLY)
     with _RESULTS_LOCK:
         cached_items = _RESULTS_CACHE.get("items") or []
         for it in cached_items:
-            s_sym = (it.get("symbol") or "").upper()
+            s_sym = (it.get("symbol") or "").replace(".NS", "").replace(".BO", "").strip().upper()
             if s_sym == clean_sym:
                 _SINGLE_RESULT_CACHE[clean_sym] = (now, it)
                 return it
-        for it in cached_items:
-            s_sym = (it.get("symbol") or "").upper()
-            s_name = (it.get("company") or it.get("name") or "").upper()
-            if clean_sym in s_sym or clean_sym in s_name:
-                _SINGLE_RESULT_CACHE[clean_sym] = (now, it)
-                return it
 
-    # 2. Fast SQLite database lookup before expensive external fetch (exact symbol match first)
+    # 2. Fast SQLite database lookup before expensive external fetch (STRICT exact symbol match ONLY)
     if db.get_db_path().exists():
         try:
             with closing(get_db_connection()) as conn:
                 cursor = conn.cursor()
                 cursor.execute("""
                     SELECT raw_json FROM quarterly_results 
-                    WHERE symbol = ?
-                    ORDER BY id DESC LIMIT 1
+                    WHERE UPPER(symbol) = ?
+                    ORDER BY COALESCE(filing_date_iso, '') DESC, id DESC LIMIT 1
                 """, (clean_sym,))
                 row = cursor.fetchone()
-                if not row:
-                    cursor.execute("""
-                        SELECT raw_json FROM quarterly_results 
-                        WHERE symbol LIKE ? OR company LIKE ? 
-                        ORDER BY id DESC LIMIT 1
-                    """, (f"{clean_sym}%", f"%{clean_sym}%"))
-                    row = cursor.fetchone()
             if row and row[0]:
                 it = json.loads(row[0])
                 it = normalize_result_widget(it)
@@ -2587,7 +2574,7 @@ def extract_widget_for_stock(symbol: str, filing_meta: Optional[Dict[str, Any]] 
     if not q or not q.get("periods"):
         return None
     periods = q.get("periods", [])
-    if len(periods) < 4:
+    if len(periods) < 2:
         return None
 
     curr_p = periods[-1]
@@ -2833,7 +2820,7 @@ def _is_genuine_financial_result_filing(f: Dict[str, Any]) -> bool:
 
 
 def _refresh_remaining_worker(remaining_filings: List[tuple]):
-    """Background worker that continuously ingests remaining unseen filings into SQLite without blocking UI."""
+    """Background worker that continuously ingests remaining unseen filings across the full listed universe into SQLite without blocking UI."""
     global _IS_BACKGROUND_REFRESHING
     try:
         def _extract_one(item):
@@ -2843,12 +2830,12 @@ def _refresh_remaining_worker(remaining_filings: List[tuple]):
             except Exception:
                 return None
 
-        chunk_size = 20
-        max_to_process = min(len(remaining_filings), 250)
+        chunk_size = 25
+        max_to_process = min(len(remaining_filings), 2500)
         for i in range(0, max_to_process, chunk_size):
             chunk = remaining_filings[i:i+chunk_size]
             new_chunk_widgets = []
-            with ThreadPoolExecutor(max_workers=8) as executor:
+            with ThreadPoolExecutor(max_workers=6) as executor:
                 results_gen = executor.map(_extract_one, chunk)
                 for w in results_gen:
                     if w and w.get("highlights", {}).get("revenue"):
@@ -2857,8 +2844,15 @@ def _refresh_remaining_worker(remaining_filings: List[tuple]):
             if new_chunk_widgets:
                 with _RESULTS_LOCK:
                     current = list(_RESULTS_CACHE["items"]) if _RESULTS_CACHE["items"] else load_persisted_results()
-                    existing_syms = {nw["symbol"] for nw in new_chunk_widgets}
-                    combined = deduplicate_results_items(new_chunk_widgets + [w for w in current if w.get("symbol") not in existing_syms])
+                    existing_keys = {
+                        (str(nw.get("symbol") or "").upper().strip(), str(nw.get("quarter") or "").upper().strip())
+                        for nw in new_chunk_widgets
+                    }
+                    kept_current = [
+                        w for w in current
+                        if (str(w.get("symbol") or "").upper().strip(), str(w.get("quarter") or "").upper().strip()) not in existing_keys
+                    ]
+                    combined = deduplicate_results_items(new_chunk_widgets + kept_current)
                     _RESULTS_CACHE["items"] = combined
                     _RESULTS_CACHE["time"] = time.time()
                     save_persisted_results(combined)
@@ -2869,10 +2863,10 @@ def _refresh_remaining_worker(remaining_filings: List[tuple]):
         _IS_BACKGROUND_REFRESHING = False
 
 
-def refresh_results_sync(batch_size: int = 25, days_back: int = 45) -> List[Dict[str, Any]]:
+def refresh_results_sync(batch_size: int = 30, days_back: int = 95) -> List[Dict[str, Any]]:
     """
     Synchronously discovers and ingests new quarterly & half-yearly results disclosures from exchange filings.
-    Filters out clarification/newspaper noise and prioritizes active NSE equities.
+    Filters out clarification/newspaper noise and prioritizes active NSE equities across the entire listed universe.
     """
     global _IS_BACKGROUND_REFRESHING
     try:
@@ -2886,29 +2880,35 @@ def refresh_results_sync(batch_size: int = 25, days_back: int = 45) -> List[Dict
 
         existing_filings = {}
         for w in persisted:
-            sym = w.get("symbol")
+            sym = str(w.get("symbol") or "").strip().upper()
             if sym:
                 existing_filings[sym] = str(w.get("filing_date_iso") or w.get("date") or "")
 
         unseen_filings = []
+        seen_unseen_syms = set()
         for f in results_filings:
             sym = f.get("symbol", "").strip().upper().replace(".NS", "").replace(".BO", "")
-            if not sym:
+            if not sym or sym in seen_unseen_syms:
+                continue
+            if db.is_etf_or_fund(sym, f.get("companyName") or "", ""):
                 continue
             raw_dt = f.get("dateTime") or f.get("iso") or f.get("date") or ""
             f_iso = parse_to_iso(raw_dt) if raw_dt else ""
             existing_d = existing_filings.get(sym, "")
             if sym not in existing_filings or (f_iso and f_iso > existing_d):
                 unseen_filings.append((sym, f))
+                seen_unseen_syms.add(sym)
                 existing_filings[sym] = f_iso
 
-        # Prioritize major liquid index constituents first so high-impact results load immediately
+        # Prioritize major liquid index constituents first, then all remaining NSE mainboard equities
         try:
             with closing(get_db_connection()) as conn:
                 nifty_set = set(db.get_universe_symbols(conn, "NIFTY_500"))
+                nse_eq_set = set(db.get_universe_symbols(conn, "ALL_NSE_EQ"))
         except Exception:
             nifty_set = set(EXPANDED_UNIVERSE)
-        unseen_filings.sort(key=lambda item: (0 if item[0] in nifty_set else 1))
+            nse_eq_set = set(EXPANDED_UNIVERSE)
+        unseen_filings.sort(key=lambda item: (0 if item[0] in nifty_set else (1 if item[0] in nse_eq_set else 2)))
 
         new_widgets = []
         if unseen_filings:
@@ -2922,7 +2922,7 @@ def refresh_results_sync(batch_size: int = 25, days_back: int = 45) -> List[Dict
                 except Exception:
                     return None
 
-            with ThreadPoolExecutor(max_workers=10) as executor:
+            with ThreadPoolExecutor(max_workers=8) as executor:
                 results_gen = executor.map(_extract_one, batch_to_process)
                 for w in results_gen:
                     if w and w.get("highlights", {}).get("revenue"):
@@ -2930,8 +2930,15 @@ def refresh_results_sync(batch_size: int = 25, days_back: int = 45) -> List[Dict
 
             if new_widgets:
                 with _RESULTS_LOCK:
-                    existing_syms = {nw["symbol"] for nw in new_widgets}
-                    combined = deduplicate_results_items(new_widgets + [w for w in persisted if w.get("symbol") not in existing_syms])
+                    existing_keys = {
+                        (str(nw.get("symbol") or "").upper().strip(), str(nw.get("quarter") or "").upper().strip())
+                        for nw in new_widgets
+                    }
+                    kept_persisted = [
+                        w for w in persisted
+                        if (str(w.get("symbol") or "").upper().strip(), str(w.get("quarter") or "").upper().strip()) not in existing_keys
+                    ]
+                    combined = deduplicate_results_items(new_widgets + kept_persisted)
                     _RESULTS_CACHE["items"] = combined
                     _RESULTS_CACHE["time"] = time.time()
                     save_persisted_results(combined)
@@ -2952,41 +2959,48 @@ def refresh_results_sync(batch_size: int = 25, days_back: int = 45) -> List[Dict
 
 
 def _refresh_results_worker():
-    """Background worker that rapidly ingests new filing disclosures in parallel without blocking UI."""
+    """Background worker that rapidly ingests full-universe quarterly result disclosures in parallel without blocking UI."""
     global _IS_BACKGROUND_REFRESHING
     try:
         with _RESULTS_LOCK:
-            existing_count = len(_RESULTS_CACHE["items"]) if _RESULTS_CACHE["items"] else len(load_persisted_results())
-        lookback_days = 90 if existing_count < 80 else 10
+            persisted = list(_RESULTS_CACHE["items"]) if _RESULTS_CACHE["items"] else load_persisted_results()
+        existing_count = len(persisted)
+        # Cover full earnings season (110 days) until broad NSE universe is populated
+        lookback_days = 110 if existing_count < 1600 else 30
         all_filings = filings_service.get_all_filings(force_refresh=True, days_back=lookback_days)
         results_filings = [f for f in all_filings if _is_genuine_financial_result_filing(f)]
 
-        with _RESULTS_LOCK:
-            persisted = list(_RESULTS_CACHE["items"]) if _RESULTS_CACHE["items"] else load_persisted_results()
         existing_filings = {}
         for w in persisted:
-            sym = w.get("symbol")
+            sym = str(w.get("symbol") or "").strip().upper()
             if sym:
                 existing_filings[sym] = str(w.get("filing_date_iso") or w.get("date") or "")
 
         unseen_filings = []
+        seen_unseen_syms = set()
         for f in results_filings:
             sym = f.get("symbol", "").strip().upper().replace(".NS", "").replace(".BO", "")
-            if not sym:
+            if not sym or sym in seen_unseen_syms:
+                continue
+            if db.is_etf_or_fund(sym, f.get("companyName") or "", ""):
                 continue
             raw_dt = f.get("dateTime") or f.get("iso") or f.get("date") or ""
             f_iso = parse_to_iso(raw_dt) if raw_dt else ""
             existing_d = existing_filings.get(sym, "")
             if sym not in existing_filings or (f_iso and f_iso > existing_d):
                 unseen_filings.append((sym, f))
+                seen_unseen_syms.add(sym)
                 existing_filings[sym] = f_iso
 
+        # Also queue any active ALL_NSE_EQ symbols that have fundamentals in terminal.db but haven't been extracted yet
         try:
             with closing(get_db_connection()) as conn:
                 nifty_set = set(db.get_universe_symbols(conn, "NIFTY_500"))
+                nse_eq_set = set(db.get_universe_symbols(conn, "ALL_NSE_EQ"))
         except Exception:
             nifty_set = set(EXPANDED_UNIVERSE)
-        unseen_filings.sort(key=lambda item: (0 if item[0] in nifty_set else 1))
+            nse_eq_set = set(EXPANDED_UNIVERSE)
+        unseen_filings.sort(key=lambda item: (0 if item[0] in nifty_set else (1 if item[0] in nse_eq_set else 2)))
 
         if unseen_filings:
             _refresh_remaining_worker(unseen_filings)
@@ -3012,7 +3026,7 @@ def get_latest_filing_date_for_symbol(symbol: str) -> Optional[float]:
     return None
 
 
-def get_recent_results_widgets(limit: int = 2000, force_refresh: bool = False) -> List[Dict[str, Any]]:
+def get_recent_results_widgets(limit: int = 5000, force_refresh: bool = False) -> List[Dict[str, Any]]:
     """
     Returns the latest quarterly results announcements structured into short widget-style cards.
     Loads locally stored results feed for instant retrieval without recomputing every time.
@@ -3026,14 +3040,17 @@ def get_recent_results_widgets(limit: int = 2000, force_refresh: bool = False) -
         with _RESULTS_LOCK:
             _RESULTS_CACHE["items"] = []
             _RESULTS_CACHE["time"] = 0
-        items = refresh_results_sync(batch_size=15)
+        items = refresh_results_sync(batch_size=25, days_back=110)
         if not _IS_BACKGROUND_REFRESHING:
             _IS_BACKGROUND_REFRESHING = True
             threading.Thread(target=_refresh_results_worker, daemon=True).start()
         return items[:limit]
 
-    # 2. Check in-memory cache (Instant < 5ms)
+    # 2. Check in-memory cache (Instant < 5ms); kick off full-universe backfill if still sparse
     if _RESULTS_CACHE["items"] and (now - _RESULTS_CACHE["time"]) < 3600:
+        if len(_RESULTS_CACHE["items"]) < 1500 and not _IS_BACKGROUND_REFRESHING:
+            _IS_BACKGROUND_REFRESHING = True
+            threading.Thread(target=_refresh_results_worker, daemon=True).start()
         return _RESULTS_CACHE["items"][:limit]
 
     # 3. Check local disk persistence
@@ -3044,8 +3061,8 @@ def get_recent_results_widgets(limit: int = 2000, force_refresh: bool = False) -
             _RESULTS_CACHE["items"] = persisted
             _RESULTS_CACHE["time"] = now
 
-        # If cache was older than 300s, trigger background sync
-        if (now - prev_cache_time) >= 300 and not _IS_BACKGROUND_REFRESHING:
+        # Trigger background full-universe sync if sparse or cache was older than 300s
+        if (len(persisted) < 1500 or (now - prev_cache_time) >= 300) and not _IS_BACKGROUND_REFRESHING:
             _IS_BACKGROUND_REFRESHING = True
             t = threading.Thread(target=_refresh_results_worker, daemon=True)
             t.start()

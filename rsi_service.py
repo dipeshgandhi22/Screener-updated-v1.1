@@ -977,22 +977,42 @@ def get_rsi_transition_series(symbol: str = "^NSEI", lookback: int = 45) -> Dict
                         }
                     })
 
-                # Resolve Stock Metadata & Mapped Sector Index
-                meta_map = {}
-                atlas_path = get_data_path("atlas_quotes_cache.json")
-                if atlas_path.exists():
-                    try:
-                        import json
-                        with open(atlas_path, "r", encoding="utf-8") as f:
-                            raw_at = json.load(f)
-                            meta_map = {k.replace(".NS", "").replace(".BO", "").upper(): v for k, v in raw_at.items()}
-                    except Exception:
-                        pass
-                meta = meta_map.get(clean, {})
-                company_name = meta.get("name") or clean
-                sec_name = meta.get("sector") or "General"
+                # Resolve Stock Metadata & Mapped Sector Index from terminal.db first (covers all 2,669+ listed equities)
+                company_name = clean
+                sec_name = "General"
+                try:
+                    import atlas_service
+                    with db.get_db_connection() as tconn:
+                        srow = tconn.execute(
+                            "SELECT company_name, sector, industry FROM symbols WHERE UPPER(symbol) IN (?, ?) LIMIT 1",
+                            (clean, f"{clean}.NS")
+                        ).fetchone()
+                        if srow:
+                            if srow["company_name"]:
+                                company_name = str(srow["company_name"]).strip()
+                            resolved_sec = atlas_service.canonicalize_sector_name(srow["sector"], srow["industry"])
+                            if resolved_sec and resolved_sec not in ("", "Unclassified", "General"):
+                                sec_name = resolved_sec
+                except Exception:
+                    pass
+
+                if company_name == clean or sec_name == "General":
+                    atlas_path = get_data_path("atlas_quotes_cache.json")
+                    if atlas_path.exists():
+                        try:
+                            import json
+                            with open(atlas_path, "r", encoding="utf-8") as f:
+                                raw_at = json.load(f)
+                                meta = raw_at.get(clean) or raw_at.get(f"{clean}.NS") or {}
+                                if company_name == clean and meta.get("name"):
+                                    company_name = meta.get("name")
+                                if sec_name == "General" and meta.get("sector"):
+                                    sec_name = meta.get("sector")
+                        except Exception:
+                            pass
+
                 sec_res = resolve_sector_index(sec_name)
-                sec_display, sec_sym = sec_res if sec_res else ("NIFTY INFRA", "^CNXINFRA")
+                sec_display, sec_sym = sec_res if sec_res else ("NIFTY 50", "^NSEI")
 
                 nifty_df = pd.read_sql_query(
                     "SELECT bar_date, close as nifty_close FROM daily_bars WHERE symbol = '^NSEI' ORDER BY bar_date ASC",
@@ -1003,13 +1023,16 @@ def get_rsi_transition_series(symbol: str = "^NSEI", lookback: int = 45) -> Dict
                     conn, params=(sec_sym,), index_col="bar_date"
                 )
                 stock_df = pd.read_sql_query(
-                    "SELECT bar_date, close as stock_close FROM daily_bars WHERE symbol = ? ORDER BY bar_date ASC",
-                    conn, params=(clean,), index_col="bar_date"
+                    "SELECT bar_date, close as stock_close FROM daily_bars WHERE symbol IN (?, ?) ORDER BY bar_date ASC",
+                    conn, params=(clean, f"{clean}.NS"), index_col="bar_date"
                 )
+                stock_df = stock_df[~stock_df.index.duplicated(keep="last")]
 
                 if len(stock_df) < 15:
                     return {
                         "symbol": clean,
+                        "name": company_name,
+                        "sector": sec_name,
                         "dates": [],
                         "stock_rsi": [],
                         "sector_rsi": [],
@@ -1017,12 +1040,20 @@ def get_rsi_transition_series(symbol: str = "^NSEI", lookback: int = 45) -> Dict
                         "spread_vs_nifty": [],
                         "syncing": _is_syncing(),
                         "empty": True,
+                        "error": f"Insufficient price history ({len(stock_df)} sessions) for {clean}."
                     }
+
+                if len(sector_df) < 15:
+                    sector_df = nifty_df.rename(columns={"nifty_close": "sector_close"})
+                    sec_display = "NIFTY 50"
+                    sec_sym = "^NSEI"
 
                 merged = pd.concat([nifty_df, sector_df, stock_df], axis=1).dropna()
                 if len(merged) < 15:
                     return {
                         "symbol": clean,
+                        "name": company_name,
+                        "sector": sec_name,
                         "dates": [],
                         "stock_rsi": [],
                         "sector_rsi": [],
@@ -1030,6 +1061,7 @@ def get_rsi_transition_series(symbol: str = "^NSEI", lookback: int = 45) -> Dict
                         "spread_vs_nifty": [],
                         "syncing": _is_syncing(),
                         "empty": True,
+                        "error": f"Insufficient overlapping trading sessions for {clean}."
                     }
 
                 for col, rsi_col in [("nifty_close", "nifty_rsi"), ("sector_close", "sector_rsi"), ("stock_close", "stock_rsi")]:
@@ -1442,3 +1474,167 @@ def compute_relative_rsi_hierarchy(
         "sector": sector or "Sector",
         "timeframes": timeframes
     }
+
+
+def get_stock_rrg_point(symbol: str, model: str = "jdk_rrg", timeframe: str = "10W") -> Dict[str, Any]:
+    """
+    Computes authentic RRG coordinates + 6-period momentum trail for ANY NSE listed equity
+    on demand, enabling full-universe search and plotting inside the Sectoral RRG Radar.
+    """
+    import market_data_engine
+
+    clean = str(symbol or "").replace(".NS", "").replace(".BO", "").strip().upper()
+    if not clean:
+        return {"error": "Invalid symbol", "empty": True}
+
+    mode_key = (model or "jdk_rrg").strip().lower()
+    if mode_key not in ("jdk_rrg", "vol_adjusted", "breadth_momentum"):
+        mode_key = "jdk_rrg"
+
+    tf_key = (timeframe or "10W").strip().upper()
+    tf_cfg = TIMEFRAME_CONFIG.get(tf_key, TIMEFRAME_CONFIG["10W"])
+    is_w = tf_cfg["is_weekly"]
+    es = tf_cfg["ema_short"]
+    el = tf_cfg["ema_long"]
+    zw = tf_cfg["z_window"]
+    ml = tf_cfg["mom_lookback"]
+    win = tf_cfg["window_w"]
+    span_e = tf_cfg["span_ema"]
+
+    cx, cy = (100.0, 100.0) if mode_key == "jdk_rrg" else ((0.0, 0.0) if mode_key == "vol_adjusted" else (50.0, 50.0))
+
+    # Lookup metadata from terminal.db
+    company_name = clean
+    sec_name = "General"
+    mcap_cr = 0.0
+    try:
+        import atlas_service
+        with db.get_db_connection() as tconn:
+            row = tconn.execute(
+                "SELECT company_name, sector, industry FROM symbols WHERE UPPER(symbol) IN (?, ?) LIMIT 1",
+                (clean, f"{clean}.NS")
+            ).fetchone()
+            if row:
+                if row["company_name"]:
+                    company_name = str(row["company_name"]).strip()
+                resolved_sec = atlas_service.canonicalize_sector_name(row["sector"], row["industry"])
+                if resolved_sec and resolved_sec not in ("", "Unclassified", "General"):
+                    sec_name = resolved_sec
+            frow = tconn.execute(
+                "SELECT market_cap_cr FROM fundamentals WHERE UPPER(symbol) IN (?, ?) LIMIT 1",
+                (clean, f"{clean}.NS")
+            ).fetchone()
+            if frow and frow["market_cap_cr"]:
+                mcap_cr = float(frow["market_cap_cr"])
+    except Exception:
+        pass
+
+    sec_canonical = SECTOR_CANONICAL_MAP.get(sec_name, sec_name)
+
+    try:
+        with market_data_engine.get_db_connection() as mconn:
+            stk_df = pd.read_sql_query(
+                "SELECT bar_date, close FROM daily_bars WHERE symbol IN (?, ?) AND close > 0 ORDER BY bar_date ASC",
+                mconn, params=(clean, f"{clean}.NS"), index_col="bar_date"
+            )
+            stk_df = stk_df[~stk_df.index.duplicated(keep="last")]
+            bm_df = pd.read_sql_query(
+                "SELECT bar_date, close FROM daily_bars WHERE symbol = '^NSEI' AND close > 0 ORDER BY bar_date ASC",
+                mconn, index_col="bar_date"
+            )
+
+        if len(stk_df) < 15 or len(bm_df) < 15:
+            return {
+                "symbol": clean,
+                "name": company_name,
+                "sector": sec_canonical,
+                "empty": True,
+                "error": f"Insufficient historical price bars ({len(stk_df)} sessions) to plot {clean} on RRG."
+            }
+
+        stk_df.index = pd.to_datetime(stk_df.index)
+        bm_df.index = pd.to_datetime(bm_df.index)
+        aligned = pd.concat([stk_df["close"].rename("stk"), bm_df["close"].rename("bm")], axis=1).ffill().dropna()
+        if len(aligned) < 15:
+            return {"symbol": clean, "name": company_name, "sector": sec_canonical, "empty": True, "error": "Insufficient aligned bars."}
+
+        # Daily 14-period Wilder RSI + CMP + Day %
+        delta_d = aligned["stk"].diff()
+        ag_d = delta_d.clip(lower=0.0).ewm(alpha=1.0 / 14.0, adjust=False).mean()
+        al_d = (-delta_d.clip(upper=0.0)).ewm(alpha=1.0 / 14.0, adjust=False).mean()
+        rsi_series_d = (100.0 - (100.0 / (1.0 + (ag_d / al_d.replace(0.0, 1e-9))))).clip(0.0, 100.0).fillna(50.0)
+        rsi_14 = round(float(rsi_series_d.iloc[-1]), 1)
+        cmp_val = round(float(aligned["stk"].iloc[-1]), 2)
+        prev_val = float(aligned["stk"].iloc[-2]) if len(aligned) >= 2 else cmp_val
+        day_pct = round(((cmp_val - prev_val) / prev_val) * 100.0, 2) if prev_val > 0 else 0.0
+        ema50_val = float(aligned["stk"].ewm(span=50, adjust=False).mean().iloc[-1])
+
+        if is_w:
+            work = aligned.resample("W-FRI").last().dropna()
+            if len(work) < 10:
+                work = aligned
+                is_w_eff = False
+            else:
+                is_w_eff = True
+        else:
+            work = aligned
+            is_w_eff = False
+
+        p_s = work["stk"]
+        bm_s = work["bm"]
+
+        if mode_key == "jdk_rrg":
+            x_s, y_s = _calc_rrg_series(p_s, bm_s, es, el, zw, ml)
+        elif mode_key == "vol_adjusted":
+            x_s, y_s = _calc_vol_adjusted_series(p_s, bm_s, is_w_eff, win)
+        else:
+            stk_ema = p_s.ewm(span=span_e, adjust=False).mean()
+            dist_s = ((p_s - stk_ema) / stk_ema.replace(0, 1e-9)) * 200.0
+            x_s = (50.0 + dist_s).clip(0.0, 100.0).fillna(50.0)
+            rsi_work = rsi_series_d.resample("W-FRI").last().reindex(work.index).ffill().fillna(50.0) if is_w_eff else rsi_series_d.reindex(work.index).fillna(50.0)
+            y_s = rsi_work.ewm(span=3, adjust=False).mean().fillna(50.0)
+
+        cur_x = round(float(x_s.iloc[-1]), 2)
+        cur_y = round(float(y_s.iloc[-1]), 2)
+        dist = round(float(np.sqrt((cur_x - cx) ** 2 + (cur_y - cy) ** 2)), 2)
+        quad, qlabel, qcolor = _classify_quadrant(cur_x, cur_y, cx, cy)
+
+        n_pts = min(6, len(x_s))
+        trail = [
+            {
+                "x": round(float(x_s.iloc[idx]), 2),
+                "y": round(float(y_s.iloc[idx]), 2),
+                "date": x_s.index[idx].strftime("%Y-%m-%d")
+            }
+            for idx in range(-n_pts, 0)
+        ]
+
+        return _clean_floats({
+            "symbol": clean,
+            "raw_symbol": f"{clean}.NS",
+            "name": company_name,
+            "sector": sec_canonical,
+            "model": mode_key,
+            "timeframe": tf_key,
+            "cmp": cmp_val,
+            "day_pct": day_pct,
+            "mcap_cr": round(mcap_cr, 1),
+            "rsi_14": rsi_14,
+            "x": cur_x,
+            "y": cur_y,
+            "quadrant": quad,
+            "quadrant_label": qlabel,
+            "quadrant_color": qcolor,
+            "distance_from_center": dist,
+            "meta": {
+                "mcap_cr": round(mcap_cr, 1),
+                "rsi_14": rsi_14,
+                "above_50ema": cmp_val >= ema50_val
+            },
+            "trail": trail,
+            "is_pinned": True
+        })
+    except Exception as e:
+        logger.error(f"Error computing RRG point for {clean}: {e}")
+        return {"symbol": clean, "name": company_name, "sector": sec_canonical, "empty": True, "error": str(e)}
+
