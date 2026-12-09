@@ -4,24 +4,38 @@ An institutional-grade Indian Stock Terminal running locally on your Mac (Apple 
 
 ---
 
-## Quick Start (1-Click Run)
+## Option 1: 1-Time Setup (Recommended — Auto-Starts Silently Forever)
+
+Run this **once** to create `~/Applications/Indian Stock Terminal.app`, auto-install isolated Python 3.11 + all dependencies, and register a silent background LaunchAgent so you never have to open Terminal again:
 
 1. Open **Terminal** (`Terminal.app` or `iTerm`).
 2. Navigate into the project folder:
    ```bash
-   cd /path/to/indian_stock_terminal_app
+   cd /path/to/Free--Opensource-StockMarket--Screener
    ```
-3. Run the universal launcher:
+3. Run the one-time installer:
    ```bash
-   chmod +x start_mac.sh
-   ./start_mac.sh
+   chmod +x install_mac.sh
+   ./install_mac.sh
    ```
 
-**What `start_mac.sh` does automatically:**
-- Detects any installed Python 3.10–3.13 (Homebrew, Python.org, pyenv).
-- If your Mac only has Apple's built-in Python 3.9, it **automatically installs a standalone Python 3.11 inside `.venv` via `uv`** (no Homebrew, no Xcode, and no admin password needed).
-- Automatically replaces any old Python 3.9 `venv` left over from a previous failed install.
-- Installs dependencies from `requirements.txt`, starts the server on `http://127.0.0.1:8000`, and opens your browser.
+*(To remove auto-start later without touching your data, run `./install_mac.sh --uninstall`.)*
+
+---
+
+## Option 2: Manual One-Off Launch
+
+If you prefer starting the terminal manually instead of login auto-start:
+
+```bash
+chmod +x start_mac.sh
+./start_mac.sh
+```
+
+**What the macOS scripts do automatically:**
+- Detect any installed Python 3.10–3.13 (Homebrew, Python.org, pyenv).
+- If your Mac only has Apple's built-in Python 3.9, they **automatically install a standalone Python 3.11 inside `.venv` via `uv`** (no Homebrew, no Xcode, and no admin password needed).
+- Install all dependencies from `requirements.txt`, start the server on `http://127.0.0.1:8000`, and open your browser.
 
 ---
 
@@ -36,7 +50,7 @@ The terminal prints a `Mobile/Wi-Fi: http://<your-mac-ip>:8000` link you can ope
 
 ## Manual Setup (Optional)
 
-If you prefer setting up manually, make sure you use **Python 3.10 or newer** (or note that `mcp` AI assistant integration is automatically skipped on Python 3.9 while the core terminal still installs cleanly):
+If you prefer setting up manually, make sure you use **Python 3.10 or newer**:
 
 ```bash
 python3.11 -m venv .venv

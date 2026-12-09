@@ -8238,20 +8238,20 @@
       </div>
 
       <div class="space-y-3">
-        <!-- Option 1: Standalone Downloads (GitHub Releases — Windows & Mac) -->
+        <!-- Option 1: 1-Time Setup Scripts (Auto-Starts Silently Forever) -->
         <div class="p-3.5 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200/80 dark:border-emerald-800/50 space-y-2">
           <div class="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-white">
             <i data-lucide="package" class="w-4 h-4 text-emerald-600"></i>
-            <span>Standalone Laptop Downloads (No Python Needed)</span>
+            <span>1-Time Laptop Setup (Auto-Starts Silently Forever)</span>
             <span class="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 ml-auto">Zero Admin Rights</span>
           </div>
           <ul class="text-xs text-slate-600 dark:text-slate-400 space-y-1 list-disc list-inside leading-relaxed">
-            <li><strong>Windows Office Laptop (Portable ZIP):</strong> Download <code class="font-mono text-[10px]">IndianStockTerminal-Windows-Portable.zip</code> from Releases, unzip anywhere, and double-click <code class="font-mono text-[10px]">IndianStockTerminal.exe</code>.</li>
-            <li><strong>Windows Standard Installer:</strong> Run <code class="font-mono text-[10px]">IndianStockTerminal-Setup.exe</code> (installs per-user in <code class="font-mono text-[10px]">%LOCALAPPDATA%</code>, no admin password).</li>
-            <li><strong>macOS (Apple Silicon &amp; Intel):</strong> Download the <code class="font-mono text-[10px]">arm64</code> or <code class="font-mono text-[10px]">x86_64</code> <code class="font-mono text-[10px]">.dmg</code> / <code class="font-mono text-[10px]">Portable.zip</code> from Releases.</li>
+            <li><strong>Windows 10 / 11:</strong> Extract the repo ZIP and double-click <code class="font-mono text-[10px]">install_windows.bat</code> once (creates Desktop shortcut &amp; silent login auto-start).</li>
+            <li><strong>macOS (Apple Silicon &amp; Intel):</strong> Run <code class="font-mono text-[10px]">chmod +x install_mac.sh &amp;&amp; ./install_mac.sh</code> once (creates <code class="font-mono text-[10px]">Indian Stock Terminal.app</code> &amp; LaunchAgent).</li>
+            <li><strong>Linux:</strong> Run <code class="font-mono text-[10px]">chmod +x install_linux.sh &amp;&amp; ./install_linux.sh</code> once (creates user service &amp; app menu entry).</li>
           </ul>
           <p class="text-[11px] text-slate-500 dark:text-slate-400">
-            Includes automatic Windows Certificate Store / macOS Keychain TLS trust and OS proxy support for Zscaler/Netskope corporate networks, plus <code class="font-mono text-[10px]">SHA256SUMS.txt</code> verification.
+            Auto-provisions isolated Python 3.11 + dependencies with automatic Windows Certificate Store / macOS Keychain TLS and proxy support for corporate networks.
           </p>
         </div>
 
@@ -8274,11 +8274,11 @@
           </p>
         </div>
 
-        <!-- Option 3: From Source Launchers (macOS / Windows / Linux) -->
+        <!-- Option 3: Manual One-Off Launchers (No Auto-Start) -->
         <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-700/60 space-y-2">
           <div class="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-white">
             <i data-lucide="terminal" class="w-4 h-4 text-indigo-600"></i>
-            <span>Run From Source (Mac, Windows &amp; Linux)</span>
+            <span>Manual Launch (No Login Auto-Start)</span>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 font-mono text-[11px]">
             <div class="bg-slate-900 text-slate-100 px-2.5 py-2 rounded-lg">
@@ -8295,7 +8295,7 @@
             </div>
           </div>
           <p class="text-[11px] text-slate-500 dark:text-slate-400">
-            Auto-provisions isolated Python 3.11 without admin rights and uses OS Keychain/Certificate Store TLS automatically.
+            Pull future code updates anytime inside <strong>Terminal Settings &rarr; App Updates (GitHub)</strong> without re-downloading.
           </p>
         </div>
       </div>
