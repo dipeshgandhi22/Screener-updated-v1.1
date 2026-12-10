@@ -11,6 +11,8 @@ cd /d "%~dp0"
 set "PATH=%USERPROFILE%\.local\bin;%USERPROFILE%\.cargo\bin;%LOCALAPPDATA%\Programs\Python\Python313;%LOCALAPPDATA%\Programs\Python\Python312;%LOCALAPPDATA%\Programs\Python\Python311;%LOCALAPPDATA%\Programs\Python\Python310;%USERPROFILE%\miniconda3;%USERPROFILE%\anaconda3;%LOCALAPPDATA%\miniconda3;%LOCALAPPDATA%\anaconda3;%PATH%"
 REM Trust Windows Certificate Store root CAs (Zscaler, Netskope, Palo Alto, corporate proxies)
 set "UV_SYSTEM_CERTS=true"
+set "UV_HTTP_TIMEOUT=180"
+set "UV_HTTP_RETRIES=10"
 
 echo =================================================================
 echo   INDIAN STOCK TERMINAL -- Windows Universal Launcher
@@ -78,9 +80,21 @@ pause
 exit /b 1
 
 :create_venv_uv
-uv venv "%VENV_DIR%" --python 3.11
-if errorlevel 1 (
-    echo ERROR: uv failed to create Python 3.11 virtual environment.
+set "UV_OK=0"
+for %%A in (1 2 3) do (
+    if "!UV_OK!"=="0" (
+        if exist "%VENV_DIR%" rmdir /s /q "%VENV_DIR%"
+        uv venv "%VENV_DIR%" --python 3.11 --seed
+        if not errorlevel 1 set "UV_OK=1"
+        if "!UV_OK!"=="0" (
+            echo -^> Download interrupted ^(attempt %%A/3^). Retrying...
+            timeout /t 2 /nobreak >nul
+        )
+    )
+)
+if "!UV_OK!"=="0" (
+    echo ERROR: uv failed to download Python 3.11 after 3 attempts ^(network connection reset^).
+    echo Please install Python 3.11+ from https://www.python.org/downloads/ and re-run.
     pause
     exit /b 1
 )
@@ -126,6 +140,11 @@ goto :deps_failed
 
 :install_with_uv
 uv pip install --python "%VENV_PY%" -r requirements.txt
+if not errorlevel 1 goto :deps_ok
+echo -^> uv pip install interrupted; retrying with standard pip...
+"%VENV_PY%" -m pip install --retries 10 --timeout 120 --use-feature=truststore -r requirements.txt
+if not errorlevel 1 goto :deps_ok
+"%VENV_PY%" -m pip install --retries 10 --timeout 120 -r requirements.txt
 if not errorlevel 1 goto :deps_ok
 
 :deps_failed

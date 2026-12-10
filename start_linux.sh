@@ -12,6 +12,8 @@ cd "$DIR"
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:/usr/local/bin:$HOME/miniconda3/bin:$HOME/anaconda3/bin:$PATH"
 # Trust system CA store for corporate SSL inspection proxies
 export UV_SYSTEM_CERTS=true
+export UV_HTTP_TIMEOUT=180
+export UV_HTTP_RETRIES=10
 
 echo "================================================================="
 echo "  INDIAN STOCK TERMINAL — Linux Universal Launcher"
@@ -70,7 +72,7 @@ if [ ! -x "$VENV_DIR/bin/python" ]; then
         echo "-> Auto-installing standalone Python 3.11 via uv (no sudo required)..."
         if ! command -v uv >/dev/null 2>&1; then
             if command -v curl >/dev/null 2>&1; then
-                curl -LsSf https://astral.sh/uv/install.sh | sh
+                curl --http1.1 --retry 5 --retry-delay 2 -LsSf https://astral.sh/uv/install.sh | sh
                 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
             elif command -v wget >/dev/null 2>&1; then
                 wget -qO- https://astral.sh/uv/install.sh | sh
@@ -80,7 +82,20 @@ if [ ! -x "$VENV_DIR/bin/python" ]; then
                 exit 1
             fi
         fi
-        uv venv "$VENV_DIR" --python 3.11
+        UV_CREATED=0
+        for attempt in 1 2 3; do
+            rm -rf "$VENV_DIR"
+            if uv venv "$VENV_DIR" --python 3.11 --seed; then
+                UV_CREATED=1
+                break
+            fi
+            echo "-> Download interrupted (attempt $attempt/3). Retrying..."
+            sleep 2
+        done
+        if [ "$UV_CREATED" -eq 0 ]; then
+            echo "ERROR: Could not download Python 3.11 after 3 attempts. Please install python3.11 + python3.11-venv and re-run."
+            exit 1
+        fi
         USE_UV=1
     fi
 else
@@ -98,11 +113,14 @@ fi
 if [ "$CUR_HASH" != "$PREV_HASH" ] || [ ! -x "$VENV_DIR/bin/uvicorn" ]; then
     echo "-> Installing / updating Python dependencies (system TLS store enabled)..."
     if [ "$USE_UV" -eq 1 ] || command -v uv >/dev/null 2>&1; then
-        uv pip install --python "$VENV_DIR/bin/python" -r requirements.txt
+        if ! uv pip install --python "$VENV_DIR/bin/python" -r requirements.txt; then
+            echo "-> uv pip install interrupted; retrying with standard pip..."
+            "$VENV_DIR/bin/python" -m pip install --retries 10 --timeout 120 -r requirements.txt
+        fi
     else
-        "$VENV_DIR/bin/python" -m pip install --upgrade pip --quiet 2>/dev/null || true
-        "$VENV_DIR/bin/python" -m pip install --use-feature=truststore -r requirements.txt \
-            || "$VENV_DIR/bin/python" -m pip install -r requirements.txt
+        "$VENV_DIR/bin/python" -m pip install --upgrade pip --retries 10 --timeout 120 --quiet 2>/dev/null || true
+        "$VENV_DIR/bin/python" -m pip install --retries 10 --timeout 120 --use-feature=truststore -r requirements.txt \
+            || "$VENV_DIR/bin/python" -m pip install --retries 10 --timeout 120 -r requirements.txt
     fi
     echo "$CUR_HASH" > "$REQ_HASH_FILE"
 else

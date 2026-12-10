@@ -13,6 +13,8 @@ cd "$DIR"
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/miniconda3/bin:$HOME/anaconda3/bin:$PATH"
 # Trust macOS Keychain corporate root certificates (Zscaler, Netskope, Palo Alto, etc.)
 export UV_SYSTEM_CERTS=true
+export UV_HTTP_TIMEOUT=180
+export UV_HTTP_RETRIES=10
 
 echo "================================================================="
 echo "  INDIAN STOCK TERMINAL — macOS Universal Launcher"
@@ -22,6 +24,12 @@ is_py310_plus() {
     local py="$1"
     [ -x "$py" ] || return 1
     "$py" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' >/dev/null 2>&1
+}
+
+is_py39_plus() {
+    local py="$1"
+    [ -x "$py" ] || return 1
+    "$py" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1
 }
 
 find_python310_plus() {
@@ -57,13 +65,48 @@ find_python310_plus() {
     return 1
 }
 
+find_python39_fallback() {
+    local candidates=(
+        "$(command -v python3 2>/dev/null || true)"
+        "/usr/bin/python3"
+        "/Library/Developer/CommandLineTools/usr/bin/python3"
+    )
+    for c in "${candidates[@]}"; do
+        if [ -n "$c" ] && is_py39_plus "$c"; then
+            echo "$c"
+            return 0
+        fi
+    done
+    return 1
+}
+
+create_venv_with_uv_retry() {
+    local target_dir="$1"
+    local py_spec="$2"
+    local attempt
+    for attempt in 1 2 3; do
+        rm -rf "$target_dir"
+        if uv venv "$target_dir" --python "$py_spec" --seed; then
+            return 0
+        fi
+        echo "-> Download interrupted (attempt $attempt/3). Retrying..."
+        sleep 2
+    done
+    rm -rf "$target_dir"
+    return 1
+}
+
 VENV_DIR=".venv"
 
 if [ -d "$VENV_DIR" ] && [ -x "$VENV_DIR/bin/python" ]; then
     if ! is_py310_plus "$VENV_DIR/bin/python"; then
-        OLD_VER=$("$VENV_DIR/bin/python" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")' 2>/dev/null || echo "old")
-        echo "-> Existing $VENV_DIR uses Python $OLD_VER (< 3.10). Upgrading to Python 3.11..."
-        rm -rf "$VENV_DIR"
+        if [ -f "$VENV_DIR/.allow_py39" ] && is_py39_plus "$VENV_DIR/bin/python"; then
+            : # Keep working Python 3.9 fallback environment
+        else
+            OLD_VER=$("$VENV_DIR/bin/python" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")' 2>/dev/null || echo "old")
+            echo "-> Existing $VENV_DIR uses Python $OLD_VER (< 3.10). Upgrading to Python 3.11..."
+            rm -rf "$VENV_DIR"
+        fi
     fi
 fi
 
@@ -87,17 +130,42 @@ if [ ! -x "$VENV_DIR/bin/python" ]; then
     else
         echo "-> macOS built-in Python is 3.9 (or Python 3.10+ not found)."
         echo "-> Auto-installing standalone Python 3.11 via uv (no Homebrew or admin password needed)..."
-        if ! command -v uv >/dev/null 2>&1; then
-            if command -v curl >/dev/null 2>&1; then
-                curl -LsSf https://astral.sh/uv/install.sh | sh
+        UV_READY=0
+        if command -v uv >/dev/null 2>&1; then
+            UV_READY=1
+        elif command -v curl >/dev/null 2>&1; then
+            if curl --http1.1 --retry 5 --retry-delay 2 -LsSf https://astral.sh/uv/install.sh | sh; then
                 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+                command -v uv >/dev/null 2>&1 && UV_READY=1
+            fi
+        fi
+
+        UV_CREATED=0
+        if [ "$UV_READY" -eq 1 ]; then
+            if create_venv_with_uv_retry "$VENV_DIR" "3.11"; then
+                UV_CREATED=1
+                USE_UV=1
+            elif create_venv_with_uv_retry "$VENV_DIR" "3.12"; then
+                UV_CREATED=1
+                USE_UV=1
+            fi
+        fi
+
+        if [ "$UV_CREATED" -eq 0 ]; then
+            PY39_BIN="$(find_python39_fallback || true)"
+            if [ -n "$PY39_BIN" ]; then
+                PY39_VER=$("$PY39_BIN" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}")')
+                echo "-> Network interrupted standalone Python download (connection reset)."
+                echo "-> Falling back automatically to macOS Python $PY39_VER ($PY39_BIN)..."
+                echo "   (Full web terminal works normally; only optional MCP AI bridge requires Python 3.10+.)"
+                "$PY39_BIN" -m venv "$VENV_DIR"
+                touch "$VENV_DIR/.allow_py39"
             else
-                echo "ERROR: curl not available. Please install Python 3.11+ from https://www.python.org/downloads/ and re-run ./start_mac.sh."
+                echo "ERROR: Could not download Python 3.11 and no local Python 3.9+ was found."
+                echo "Please install Python 3.11+ from https://www.python.org/downloads/macos/ and re-run ./install_mac.sh or ./start_mac.sh."
                 exit 1
             fi
         fi
-        uv venv "$VENV_DIR" --python 3.11
-        USE_UV=1
     fi
 else
     PY_VER=$("$VENV_DIR/bin/python" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}")')
@@ -111,15 +179,21 @@ if [ -f "$REQ_HASH_FILE" ]; then
     PREV_HASH=$(cat "$REQ_HASH_FILE" 2>/dev/null || true)
 fi
 
+install_requirements() {
+    if [ "$USE_UV" -eq 1 ] || command -v uv >/dev/null 2>&1; then
+        if uv pip install --python "$VENV_DIR/bin/python" -r requirements.txt; then
+            return 0
+        fi
+        echo "-> uv pip install interrupted; retrying with standard pip..."
+    fi
+    "$VENV_DIR/bin/python" -m pip install --upgrade pip --retries 10 --timeout 120 --quiet 2>/dev/null || true
+    "$VENV_DIR/bin/python" -m pip install --retries 10 --timeout 120 --use-feature=truststore -r requirements.txt \
+        || "$VENV_DIR/bin/python" -m pip install --retries 10 --timeout 120 -r requirements.txt
+}
+
 if [ "$CUR_HASH" != "$PREV_HASH" ] || [ ! -x "$VENV_DIR/bin/uvicorn" ]; then
     echo "-> Installing / updating Python dependencies (corporate Keychain TLS enabled)..."
-    if [ "$USE_UV" -eq 1 ] || command -v uv >/dev/null 2>&1; then
-        uv pip install --python "$VENV_DIR/bin/python" -r requirements.txt
-    else
-        "$VENV_DIR/bin/python" -m pip install --upgrade pip --quiet 2>/dev/null || true
-        "$VENV_DIR/bin/python" -m pip install --use-feature=truststore -r requirements.txt \
-            || "$VENV_DIR/bin/python" -m pip install -r requirements.txt
-    fi
+    install_requirements
     echo "$CUR_HASH" > "$REQ_HASH_FILE"
 else
     echo "-> Dependencies already up to date."
