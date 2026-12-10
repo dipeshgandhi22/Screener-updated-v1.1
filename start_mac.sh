@@ -12,7 +12,7 @@ cd "$DIR"
 
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/miniconda3/bin:$HOME/anaconda3/bin:$PATH"
 # Trust macOS Keychain corporate root certificates (Zscaler, Netskope, Palo Alto, etc.)
-export UV_NATIVE_TLS=true
+export UV_SYSTEM_CERTS=true
 
 echo "================================================================="
 echo "  INDIAN STOCK TERMINAL — macOS Universal Launcher"
@@ -92,7 +92,7 @@ if [ ! -x "$VENV_DIR/bin/python" ]; then
                 curl -LsSf https://astral.sh/uv/install.sh | sh
                 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
             else
-                echo "ERROR: curl not available. Download the pre-built macOS .dmg or Portable.zip from GitHub Releases (no Python or curl needed)."
+                echo "ERROR: curl not available. Please install Python 3.11+ from https://www.python.org/downloads/ and re-run ./start_mac.sh."
                 exit 1
             fi
         fi
@@ -114,7 +114,7 @@ fi
 if [ "$CUR_HASH" != "$PREV_HASH" ] || [ ! -x "$VENV_DIR/bin/uvicorn" ]; then
     echo "-> Installing / updating Python dependencies (corporate Keychain TLS enabled)..."
     if [ "$USE_UV" -eq 1 ] || command -v uv >/dev/null 2>&1; then
-        uv pip install --native-tls --python "$VENV_DIR/bin/python" -r requirements.txt
+        uv pip install --python "$VENV_DIR/bin/python" -r requirements.txt
     else
         "$VENV_DIR/bin/python" -m pip install --upgrade pip --quiet 2>/dev/null || true
         "$VENV_DIR/bin/python" -m pip install --use-feature=truststore -r requirements.txt \

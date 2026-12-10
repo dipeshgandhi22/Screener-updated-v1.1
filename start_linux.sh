@@ -11,7 +11,7 @@ cd "$DIR"
 
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:/usr/local/bin:$HOME/miniconda3/bin:$HOME/anaconda3/bin:$PATH"
 # Trust system CA store for corporate SSL inspection proxies
-export UV_NATIVE_TLS=true
+export UV_SYSTEM_CERTS=true
 
 echo "================================================================="
 echo "  INDIAN STOCK TERMINAL — Linux Universal Launcher"
@@ -98,7 +98,7 @@ fi
 if [ "$CUR_HASH" != "$PREV_HASH" ] || [ ! -x "$VENV_DIR/bin/uvicorn" ]; then
     echo "-> Installing / updating Python dependencies (system TLS store enabled)..."
     if [ "$USE_UV" -eq 1 ] || command -v uv >/dev/null 2>&1; then
-        uv pip install --native-tls --python "$VENV_DIR/bin/python" -r requirements.txt
+        uv pip install --python "$VENV_DIR/bin/python" -r requirements.txt
     else
         "$VENV_DIR/bin/python" -m pip install --upgrade pip --quiet 2>/dev/null || true
         "$VENV_DIR/bin/python" -m pip install --use-feature=truststore -r requirements.txt \

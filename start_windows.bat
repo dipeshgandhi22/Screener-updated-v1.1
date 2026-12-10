@@ -10,7 +10,7 @@ REM   start_windows.bat --lan                  (Also expose on local Wi-Fi for p
 cd /d "%~dp0"
 set "PATH=%USERPROFILE%\.local\bin;%USERPROFILE%\.cargo\bin;%LOCALAPPDATA%\Programs\Python\Python313;%LOCALAPPDATA%\Programs\Python\Python312;%LOCALAPPDATA%\Programs\Python\Python311;%LOCALAPPDATA%\Programs\Python\Python310;%USERPROFILE%\miniconda3;%USERPROFILE%\anaconda3;%LOCALAPPDATA%\miniconda3;%LOCALAPPDATA%\anaconda3;%PATH%"
 REM Trust Windows Certificate Store root CAs (Zscaler, Netskope, Palo Alto, corporate proxies)
-set "UV_NATIVE_TLS=true"
+set "UV_SYSTEM_CERTS=true"
 
 echo =================================================================
 echo   INDIAN STOCK TERMINAL -- Windows Universal Launcher
@@ -70,10 +70,9 @@ echo.
 echo =================================================================
 echo   OFFICE LAPTOP / RESTRICTED ENVIRONMENT FALLBACK
 echo =================================================================
-echo Could not auto-download Python 3.11 ^(corporate policy may block scripts^).
-echo Download IndianStockTerminal-Windows-Portable.zip from GitHub Releases,
-echo unzip anywhere, and double-click IndianStockTerminal.exe
-echo ^(Python and all dependencies are already pre-bundled inside^).
+echo Could not auto-download Python 3.11 ^(corporate policy may block PowerShell scripts^).
+echo Please install Python 3.11+ from https://www.python.org/downloads/ ^(or Microsoft Store^)
+echo and then double-click install_windows.bat or start_windows.bat again.
 echo =================================================================
 pause
 exit /b 1
@@ -126,14 +125,13 @@ if not errorlevel 1 goto :deps_ok
 goto :deps_failed
 
 :install_with_uv
-uv pip install --native-tls --python "%VENV_PY%" -r requirements.txt
+uv pip install --python "%VENV_PY%" -r requirements.txt
 if not errorlevel 1 goto :deps_ok
 
 :deps_failed
 echo.
 echo ERROR: Failed to install dependencies.
-echo If your office laptop blocks PyPI downloads, use IndianStockTerminal-Windows-Portable.zip
-echo from GitHub Releases ^(all Python dependencies are pre-bundled inside^).
+echo Check your internet connection or corporate proxy settings and re-run start_windows.bat.
 pause
 exit /b 1
 
