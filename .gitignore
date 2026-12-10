@@ -1,5 +1,7 @@
 # Python & Virtual Environments
 .venv/
+.python311/
+.python311.tar.gz
 venv/
 ENV/
 __pycache__/

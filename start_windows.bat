@@ -11,8 +11,8 @@ cd /d "%~dp0"
 set "PATH=%USERPROFILE%\.local\bin;%USERPROFILE%\.cargo\bin;%LOCALAPPDATA%\Programs\Python\Python313;%LOCALAPPDATA%\Programs\Python\Python312;%LOCALAPPDATA%\Programs\Python\Python311;%LOCALAPPDATA%\Programs\Python\Python310;%USERPROFILE%\miniconda3;%USERPROFILE%\anaconda3;%LOCALAPPDATA%\miniconda3;%LOCALAPPDATA%\anaconda3;%PATH%"
 REM Trust Windows Certificate Store root CAs (Zscaler, Netskope, Palo Alto, corporate proxies)
 set "UV_SYSTEM_CERTS=true"
-set "UV_HTTP_TIMEOUT=180"
-set "UV_HTTP_RETRIES=10"
+set "UV_HTTP_TIMEOUT=45"
+set "UV_HTTP_RETRIES=3"
 
 echo =================================================================
 echo   INDIAN STOCK TERMINAL -- Windows Universal Launcher
