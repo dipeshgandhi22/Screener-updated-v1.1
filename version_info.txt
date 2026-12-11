@@ -3,8 +3,8 @@
 # Complete PE metadata reduces false-positive alerts in Windows Defender and corporate AV engines.
 VSVersionInfo(
   ffi=FixedFileInfo(
-    filevers=(1, 0, 0, 0),
-    prodvers=(1, 0, 0, 0),
+    filevers=(1, 1, 0, 0),
+    prodvers=(1, 1, 0, 0),
     mask=0x3f,
     flags=0x0,
     OS=0x40004,
@@ -20,12 +20,12 @@ VSVersionInfo(
           [
             StringStruct('CompanyName', 'Indian Stock Terminal (Open Source)'),
             StringStruct('FileDescription', 'Indian Stock Terminal - Local NSE & BSE Equity Analytics'),
-            StringStruct('FileVersion', '1.0.0.0'),
+            StringStruct('FileVersion', '1.1.0.0'),
             StringStruct('InternalName', 'IndianStockTerminal'),
             StringStruct('LegalCopyright', 'Open Source MIT License'),
             StringStruct('OriginalFilename', 'IndianStockTerminal.exe'),
             StringStruct('ProductName', 'Indian Stock Terminal'),
-            StringStruct('ProductVersion', '1.0.0.0'),
+            StringStruct('ProductVersion', '1.1.0.0'),
           ]
         )
       ]

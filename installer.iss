@@ -4,7 +4,7 @@
 
 #define MyAppName "Indian Stock Terminal"
 #define MyAppPublisher "Indian Stock Terminal"
-#define MyAppURL "https://github.com/dipeshgandhi22/Free--Opensource-StockMarket--Screener"
+#define MyAppURL "https://github.com/dipeshgandhi22/Screener-updated-v1.1"
 #define MyAppExeName "IndianStockTerminal.exe"
 
 [Setup]

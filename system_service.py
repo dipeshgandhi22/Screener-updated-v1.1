@@ -34,7 +34,7 @@ import user_prefs
 
 logger = logging.getLogger("system_service")
 
-DEFAULT_GITHUB_REPO = "dipeshgandhi22/Free--Opensource-StockMarket--Screener"
+DEFAULT_GITHUB_REPO = "dipeshgandhi22/Screener-updated-v1.1"
 GITHUB_REPO = os.environ.get("GITHUB_REPO", "").strip() or DEFAULT_GITHUB_REPO
 
 UPDATE_CACHE_TTL_SECONDS = 24 * 3600

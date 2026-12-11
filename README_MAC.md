@@ -11,7 +11,7 @@ Run this **once** to create `~/Applications/Indian Stock Terminal.app`, auto-ins
 1. Open **Terminal** (`Terminal.app` or `iTerm`).
 2. Navigate into the project folder:
    ```bash
-   cd /path/to/Free--Opensource-StockMarket--Screener
+   cd /path/to/Screener-updated-v1.1
    ```
 3. Run the one-time installer:
    ```bash
