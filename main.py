@@ -372,7 +372,7 @@ app.add_middleware(
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 
-@app.get("/api/health")
+@app.api_route("/api/health", methods=["GET", "HEAD"])
 def health_check():
     return {"status": "ok", "service": "Indian Stock Screener"}
 
@@ -1271,13 +1271,15 @@ def _overlay_fresh_live_quotes(overview: Dict[str, Any], force_live: bool = Fals
     live_syms = ["^NSEI", "^BSESN", "^NSEBANK", "^CNXIT", "^INDIAVIX"]
     fresh_quotes: Dict[str, Dict[str, Any]] = {}
     status = "live"
+    pool = ThreadPoolExecutor(max_workers=2)
     try:
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            fut = pool.submit(quote_service.get_live_quotes_batch, live_syms, True)
-            fresh_quotes = fut.result(timeout=timeout_sec) or {}
+        fut = pool.submit(quote_service.get_live_quotes_batch, live_syms, True)
+        fresh_quotes = fut.result(timeout=timeout_sec) or {}
     except Exception as e:
         logger.debug("Fast live-quote batch timed out or delayed (%.1fs cap): %s", timeout_sec, e)
         status = "delayed_fallback"
+    finally:
+        pool.shutdown(wait=False)
 
     if not fresh_quotes:
         return "delayed_fallback" if is_open else "verified_eod"
@@ -1345,7 +1347,14 @@ def get_bootstrap_overview(
 
     overview = dict(get_overview_summary(force_refresh=force_refresh))
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    deadline = time.monotonic() + 3.5
+
+    def _remaining(cap: float) -> float:
+        rem = deadline - time.monotonic()
+        return max(0.05, min(cap, rem))
+
+    pool = ThreadPoolExecutor(max_workers=4)
+    try:
         f_live = pool.submit(_overlay_fresh_live_quotes, overview, force_refresh, 3.0) if live else None
         f_wl = pool.submit(get_all_watchlists_meta)
         f_port = pool.submit(portfolio_service.get_all_portfolios_meta)
@@ -1354,22 +1363,24 @@ def get_bootstrap_overview(
         live_status = "verified_eod"
         if f_live is not None:
             try:
-                live_status = f_live.result(timeout=3.5)
+                live_status = f_live.result(timeout=_remaining(3.0))
             except Exception:
                 live_status = "delayed_fallback"
 
         try:
-            watchlists_meta = f_wl.result(timeout=2.0)
+            watchlists_meta = f_wl.result(timeout=_remaining(2.0))
         except Exception:
             watchlists_meta = []
         try:
-            portfolios_meta = f_port.result(timeout=2.0)
+            portfolios_meta = f_port.result(timeout=_remaining(2.0))
         except Exception:
             portfolios_meta = []
         try:
-            ticker_data = f_ticker.result(timeout=2.5)
+            ticker_data = f_ticker.result(timeout=_remaining(2.0))
         except Exception:
             ticker_data = None
+    finally:
+        pool.shutdown(wait=False)
 
     return {
         "overview": overview,
@@ -1446,12 +1457,23 @@ def _build_overview_summary(force_refresh: bool = False):
             logger.warning(f"Overview parallel task {getattr(fn, '__name__', fn)} error: {e}")
             return default
 
+    overall_deadline = time.monotonic() + 12.0
+
     def _get_res(fut, timeout_s, default):
+        remaining = overall_deadline - time.monotonic()
+        if remaining <= 0.05:
+            if fut.done():
+                try:
+                    res = fut.result(timeout=0)
+                    return default if res is None else res
+                except Exception:
+                    return default
+            return default
         try:
-            res = fut.result(timeout=timeout_s)
+            res = fut.result(timeout=min(timeout_s, remaining))
             return default if res is None else res
         except Exception as e:
-            logger.debug(f"Overview task timed out after {timeout_s}s: {e}")
+            logger.debug(f"Overview task timed out after {min(timeout_s, remaining):.1f}s: {e}")
             return default
 
     pool = ThreadPoolExecutor(max_workers=12)
@@ -1471,20 +1493,20 @@ def _build_overview_summary(force_refresh: bool = False):
         f_flows = pool.submit(_safe_call, breadth_service.get_institutional_flows, default={})
         f_results = pool.submit(_safe_call, get_recent_results_widgets, limit=6, default=[])
 
-        wl_comp = _get_res(f_wl, 8.0, {})
-        movers = _get_res(f_movers, 8.0, {})
-        all_indices = _get_res(f_indices, 15.0, [])
-        port_comp = _get_res(f_port, 8.0, {})
-        rsi_data = _get_res(f_rsi, 12.0, {})
-        b_summary = _get_res(f_breadth, 12.0, {})
-        return_lead = _get_res(f_lead, 15.0, {})
-        sector_30d_hist = _get_res(f_sec30, 8.0, {})
-        atlas_data = _get_res(f_atlas, 12.0, {})
-        deals_raw = _get_res(f_deals, 5.0, [])
-        filings_raw = _get_res(f_filings, 5.0, [])
-        index_breadths = _get_res(f_idx_br, 5.0, {})
-        inst_flows = _get_res(f_flows, 5.0, {})
-        recent_results = _get_res(f_results, 10.0, [])
+        wl_comp = _get_res(f_wl, 6.0, {})
+        movers = _get_res(f_movers, 6.0, {})
+        all_indices = _get_res(f_indices, 8.0, [])
+        port_comp = _get_res(f_port, 6.0, {})
+        rsi_data = _get_res(f_rsi, 7.0, {})
+        b_summary = _get_res(f_breadth, 7.0, {})
+        return_lead = _get_res(f_lead, 8.0, {})
+        sector_30d_hist = _get_res(f_sec30, 6.0, {})
+        atlas_data = _get_res(f_atlas, 7.0, {})
+        deals_raw = _get_res(f_deals, 4.0, [])
+        filings_raw = _get_res(f_filings, 4.0, [])
+        index_breadths = _get_res(f_idx_br, 4.0, {})
+        inst_flows = _get_res(f_flows, 4.0, {})
+        recent_results = _get_res(f_results, 5.0, [])
     finally:
         pool.shutdown(wait=False)
 
@@ -1888,6 +1910,12 @@ def _build_overview_summary(force_refresh: bool = False):
         _OVERVIEW_SUMMARY_CACHE["time"] = datetime.now().timestamp()
         _OVERVIEW_SUMMARY_CACHE["version"] = current_version
         _persist_overview_snapshot(result)
+    elif not _OVERVIEW_SUMMARY_CACHE.get("data"):
+        # Cache cold-start partial snapshot in memory with stale timestamp (0) so
+        # subsequent requests respond immediately and refresh asynchronously in background.
+        _OVERVIEW_SUMMARY_CACHE["data"] = result
+        _OVERVIEW_SUMMARY_CACHE["time"] = 0
+        _OVERVIEW_SUMMARY_CACHE["version"] = current_version
     return result
 
 
@@ -2664,7 +2692,7 @@ def serve_root_icon_maskable_512():
     return _serve_static_icon("icon-maskable-512.png", "image/png")
 
 
-@app.get("/")
+@app.api_route("/", methods=["GET", "HEAD"])
 def serve_index():
     index_path = os.path.join(STATIC_DIR, "index.html")
     if os.path.exists(index_path):

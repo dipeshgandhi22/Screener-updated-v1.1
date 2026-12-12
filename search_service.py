@@ -195,6 +195,24 @@ def search_stocks(query: str, limit: int = 10) -> List[Dict[str, Any]]:
                     clean_sym = f"{clean_ticker}{suffix}"
 
                     if clean_sym not in seen_symbols:
+                        # For newly listed IPOs where Yahoo search only returns .BO, also surface NSE (.NS) first if active
+                        if exchange == "BSE" and f"{clean_ticker}.NS" not in seen_symbols:
+                            try:
+                                fi_ns = yf.Ticker(f"{clean_ticker}.NS").fast_info
+                                lp_ns = getattr(fi_ns, "last_price", None)
+                                if lp_ns and float(lp_ns) > 0:
+                                    ns_sym = f"{clean_ticker}.NS"
+                                    results.append({
+                                        "symbol": ns_sym,
+                                        "ticker": clean_ticker,
+                                        "name": name,
+                                        "exchange": "NSE",
+                                        "sector": quote.get("sectorDisp") or quote.get("sector") or "",
+                                        "score": 450
+                                    })
+                                    seen_symbols.add(ns_sym)
+                            except Exception:
+                                pass
                         results.append({
                             "symbol": clean_sym,
                             "ticker": clean_ticker,

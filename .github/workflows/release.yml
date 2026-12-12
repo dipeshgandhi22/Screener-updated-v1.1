@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - 'VERSION'
+      - '.github/workflows/release.yml'
   workflow_dispatch:
     inputs:
       tag:
@@ -17,27 +18,26 @@ on:
         required: false
         type: boolean
         default: true
+      platform:
+        description: 'Which platform(s) to build'
+        required: false
+        type: choice
+        default: 'all'
+        options:
+          - all
+          - macos-arm64
+          - macos-intel
+          - windows
 
 permissions:
   contents: write
 
 jobs:
-  build-macos:
-    name: Build macOS ${{ matrix.arch_label }} (.dmg + Portable .zip)
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: arm64
-            arch_label: Apple Silicon (arm64)
-            runner: macos-latest
-            optional: false
-          - arch: x86_64
-            arch_label: Intel (x86_64)
-            runner: macos-15-intel
-            optional: true
-    continue-on-error: ${{ matrix.optional }}
+  # Primary Apple Silicon build uses macos-15 (much less congested than macos-latest / macos-26).
+  build-macos-arm64:
+    name: Build macOS Apple Silicon (arm64) (.dmg + Portable .zip)
+    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'macos-arm64'
+    runs-on: macos-15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -68,19 +68,19 @@ jobs:
             rm -rf /tmp/ist.iconset
           fi
 
-      - name: Build macOS app bundle (${{ matrix.arch }})
+      - name: Build macOS app bundle (arm64)
         env:
-          IST_MAC_ARCH: ${{ matrix.arch }}
+          IST_MAC_ARCH: arm64
         run: |
           pyinstaller --noconfirm --clean IndianStockTerminal.mac.spec
 
-      - name: Verify executables and architecture (${{ matrix.arch }})
+      - name: Verify executables and architecture (arm64)
         run: |
           APP_MACOS_DIR="dist/Indian Stock Terminal.app/Contents/MacOS"
           test -x "$APP_MACOS_DIR/IndianStockTerminal"
           test -x "$APP_MACOS_DIR/IndianStockTerminal-mcp"
-          lipo -archs "$APP_MACOS_DIR/IndianStockTerminal" | grep -qw "${{ matrix.arch }}"
-          lipo -archs "$APP_MACOS_DIR/IndianStockTerminal-mcp" | grep -qw "${{ matrix.arch }}"
+          lipo -archs "$APP_MACOS_DIR/IndianStockTerminal" | grep -qw "arm64"
+          lipo -archs "$APP_MACOS_DIR/IndianStockTerminal-mcp" | grep -qw "arm64"
 
       - name: Ad-hoc sign app bundle (improves local macOS launch reliability)
         run: |
@@ -95,23 +95,178 @@ jobs:
             -volname "Indian Stock Terminal" \
             -srcfolder dmg_staging \
             -ov -format UDZO \
-            "dist/IndianStockTerminal-macOS-${{ matrix.arch }}.dmg"
+            "dist/IndianStockTerminal-macOS-arm64.dmg"
 
       - name: Package Portable ZIP (Zero-Admin Office Mac)
         run: |
-          ditto -c -k --sequesterRsrc --keepParent "dist/Indian Stock Terminal.app" "dist/IndianStockTerminal-macOS-${{ matrix.arch }}-Portable.zip"
+          ditto -c -k --sequesterRsrc --keepParent "dist/Indian Stock Terminal.app" "dist/IndianStockTerminal-macOS-arm64-Portable.zip"
 
-      - name: Upload macOS ${{ matrix.arch }} artifacts
+      - name: Upload macOS arm64 artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: macos-${{ matrix.arch }}-artifacts
+          name: macos-arm64-artifacts
           path: |
-            dist/IndianStockTerminal-macOS-${{ matrix.arch }}.dmg
-            dist/IndianStockTerminal-macOS-${{ matrix.arch }}-Portable.zip
+            dist/IndianStockTerminal-macOS-arm64.dmg
+            dist/IndianStockTerminal-macOS-arm64-Portable.zip
+          if-no-files-found: error
+
+  # Automatic fallback to macos-26 if macos-15 hits GitHub arm64 runner capacity limits.
+  build-macos-arm64-fallback:
+    name: Build macOS Apple Silicon (arm64 Fallback) (.dmg + Portable .zip)
+    needs: [build-macos-arm64]
+    if: always() && (github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'macos-arm64') && needs.build-macos-arm64.result != 'success'
+    runs-on: macos-26
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies and PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Generate macOS .icns app icon from static/icon-512.png
+        run: |
+          if [ -f "static/icon-512.png" ] && [ ! -f "static/icon.icns" ]; then
+            mkdir -p /tmp/ist.iconset
+            for sz in 16 32 128 256 512; do
+              sips -z $sz $sz static/icon-512.png --out /tmp/ist.iconset/icon_${sz}x${sz}.png >/dev/null
+            done
+            sips -z 32 32 static/icon-512.png --out /tmp/ist.iconset/icon_16x16@2x.png >/dev/null
+            sips -z 64 64 static/icon-512.png --out /tmp/ist.iconset/icon_32x32@2x.png >/dev/null
+            sips -z 256 256 static/icon-512.png --out /tmp/ist.iconset/icon_128x128@2x.png >/dev/null
+            sips -z 512 512 static/icon-512.png --out /tmp/ist.iconset/icon_256x256@2x.png >/dev/null
+            cp static/icon-512.png /tmp/ist.iconset/icon_512x512@2x.png
+            iconutil -c icns /tmp/ist.iconset -o static/icon.icns || true
+            rm -rf /tmp/ist.iconset
+          fi
+
+      - name: Build macOS app bundle (arm64)
+        env:
+          IST_MAC_ARCH: arm64
+        run: |
+          pyinstaller --noconfirm --clean IndianStockTerminal.mac.spec
+
+      - name: Verify executables and architecture (arm64)
+        run: |
+          APP_MACOS_DIR="dist/Indian Stock Terminal.app/Contents/MacOS"
+          test -x "$APP_MACOS_DIR/IndianStockTerminal"
+          test -x "$APP_MACOS_DIR/IndianStockTerminal-mcp"
+          lipo -archs "$APP_MACOS_DIR/IndianStockTerminal" | grep -qw "arm64"
+          lipo -archs "$APP_MACOS_DIR/IndianStockTerminal-mcp" | grep -qw "arm64"
+
+      - name: Ad-hoc sign app bundle (improves local macOS launch reliability)
+        run: |
+          codesign --force --deep --sign - "dist/Indian Stock Terminal.app"
+
+      - name: Package .dmg via hdiutil
+        run: |
+          mkdir -p dmg_staging
+          cp -R "dist/Indian Stock Terminal.app" dmg_staging/
+          ln -s /Applications dmg_staging/Applications
+          hdiutil create \
+            -volname "Indian Stock Terminal" \
+            -srcfolder dmg_staging \
+            -ov -format UDZO \
+            "dist/IndianStockTerminal-macOS-arm64.dmg"
+
+      - name: Package Portable ZIP (Zero-Admin Office Mac)
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent "dist/Indian Stock Terminal.app" "dist/IndianStockTerminal-macOS-arm64-Portable.zip"
+
+      - name: Upload macOS arm64 artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64-artifacts
+          path: |
+            dist/IndianStockTerminal-macOS-arm64.dmg
+            dist/IndianStockTerminal-macOS-arm64-Portable.zip
+          if-no-files-found: error
+
+  build-macos-intel:
+    name: Build macOS Intel (x86_64) (.dmg + Portable .zip)
+    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'macos-intel'
+    runs-on: macos-15-intel
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies and PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Generate macOS .icns app icon from static/icon-512.png
+        run: |
+          if [ -f "static/icon-512.png" ] && [ ! -f "static/icon.icns" ]; then
+            mkdir -p /tmp/ist.iconset
+            for sz in 16 32 128 256 512; do
+              sips -z $sz $sz static/icon-512.png --out /tmp/ist.iconset/icon_${sz}x${sz}.png >/dev/null
+            done
+            sips -z 32 32 static/icon-512.png --out /tmp/ist.iconset/icon_16x16@2x.png >/dev/null
+            sips -z 64 64 static/icon-512.png --out /tmp/ist.iconset/icon_32x32@2x.png >/dev/null
+            sips -z 256 256 static/icon-512.png --out /tmp/ist.iconset/icon_128x128@2x.png >/dev/null
+            sips -z 512 512 static/icon-512.png --out /tmp/ist.iconset/icon_256x256@2x.png >/dev/null
+            cp static/icon-512.png /tmp/ist.iconset/icon_512x512@2x.png
+            iconutil -c icns /tmp/ist.iconset -o static/icon.icns || true
+            rm -rf /tmp/ist.iconset
+          fi
+
+      - name: Build macOS app bundle (x86_64)
+        env:
+          IST_MAC_ARCH: x86_64
+        run: |
+          pyinstaller --noconfirm --clean IndianStockTerminal.mac.spec
+
+      - name: Verify executables and architecture (x86_64)
+        run: |
+          APP_MACOS_DIR="dist/Indian Stock Terminal.app/Contents/MacOS"
+          test -x "$APP_MACOS_DIR/IndianStockTerminal"
+          test -x "$APP_MACOS_DIR/IndianStockTerminal-mcp"
+          lipo -archs "$APP_MACOS_DIR/IndianStockTerminal" | grep -qw "x86_64"
+          lipo -archs "$APP_MACOS_DIR/IndianStockTerminal-mcp" | grep -qw "x86_64"
+
+      - name: Ad-hoc sign app bundle (improves local macOS launch reliability)
+        run: |
+          codesign --force --deep --sign - "dist/Indian Stock Terminal.app"
+
+      - name: Package .dmg via hdiutil
+        run: |
+          mkdir -p dmg_staging
+          cp -R "dist/Indian Stock Terminal.app" dmg_staging/
+          ln -s /Applications dmg_staging/Applications
+          hdiutil create \
+            -volname "Indian Stock Terminal" \
+            -srcfolder dmg_staging \
+            -ov -format UDZO \
+            "dist/IndianStockTerminal-macOS-x86_64.dmg"
+
+      - name: Package Portable ZIP (Zero-Admin Office Mac)
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent "dist/Indian Stock Terminal.app" "dist/IndianStockTerminal-macOS-x86_64-Portable.zip"
+
+      - name: Upload macOS x86_64 artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-x86_64-artifacts
+          path: |
+            dist/IndianStockTerminal-macOS-x86_64.dmg
+            dist/IndianStockTerminal-macOS-x86_64-Portable.zip
           if-no-files-found: error
 
   build-windows:
     name: Build Windows x86_64 (Setup.exe + Portable .zip)
+    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'windows'
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -179,9 +334,17 @@ jobs:
 
   release:
     name: Publish GitHub Release with SHA-256 Checksums
-    needs: [build-macos, build-windows]
+    needs: [build-macos-arm64, build-macos-arm64-fallback, build-macos-intel, build-windows]
     runs-on: ubuntu-latest
-    if: github.event_name == 'push' || inputs.publish_release == true
+    if: |
+      always() &&
+      (github.event_name == 'push' || inputs.publish_release == true) &&
+      (
+        needs.build-macos-arm64.result == 'success' ||
+        needs.build-macos-arm64-fallback.result == 'success' ||
+        needs.build-macos-intel.result == 'success' ||
+        needs.build-windows.result == 'success'
+      )
     steps:
       - name: Checkout repository (to read VERSION)
         uses: actions/checkout@v4
@@ -206,13 +369,19 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Flatten artifacts and generate SHA256SUMS.txt
+      - name: Flatten artifacts and generate SHA-256 checksums
         run: |
           find release-assets -mindepth 2 -type f -name 'IndianStockTerminal-*' -exec mv -f {} release-assets/ \;
           cd release-assets
           ls -lh IndianStockTerminal-*
-          sha256sum IndianStockTerminal-* > SHA256SUMS.txt
-          cat SHA256SUMS.txt
+          PLATFORM_INPUT="${{ inputs.platform || 'all' }}"
+          if [ "$PLATFORM_INPUT" = "all" ] || [ -z "$PLATFORM_INPUT" ]; then
+            CHECKSUM_FILE="SHA256SUMS.txt"
+          else
+            CHECKSUM_FILE="SHA256SUMS-${PLATFORM_INPUT}.txt"
+          fi
+          sha256sum IndianStockTerminal-* > "$CHECKSUM_FILE"
+          cat "$CHECKSUM_FILE"
 
       - name: Create GitHub Release and upload installers, portable ZIPs & checksums
         uses: softprops/action-gh-release@v2
@@ -228,10 +397,10 @@ jobs:
             - **Windows (Office Laptop / Zero-Install):** Download `IndianStockTerminal-Windows-Portable.zip`, unzip anywhere, and double-click `IndianStockTerminal.exe`.
             - **Windows (Standard Per-User Installer — No Admin Rights):** Download and run `IndianStockTerminal-Setup.exe`.
             - **macOS (Apple Silicon M1/M2/M3/M4):** Download `IndianStockTerminal-macOS-arm64.dmg` or `IndianStockTerminal-macOS-arm64-Portable.zip`.
-            - **macOS (Intel):** Download `IndianStockTerminal-macOS-x86_64.dmg` or `IndianStockTerminal-macOS-x86_64-Portable.zip`.
+            - **macOS (Intel — also runs on Apple Silicon via Rosetta 2):** Download `IndianStockTerminal-macOS-x86_64.dmg` or `IndianStockTerminal-macOS-x86_64-Portable.zip`.
             - **Integrity & IT Verification:** `SHA256SUMS.txt` lists SHA-256 checksums for every release binary.
 
             *Includes automatic Windows Certificate Store / macOS Keychain TLS trust and OS proxy detection for corporate networks (Zscaler, Netskope, Palo Alto).*
           files: |
             release-assets/IndianStockTerminal-*
-            release-assets/SHA256SUMS.txt
+            release-assets/SHA256SUMS*.txt

@@ -24,7 +24,39 @@ async function legacyApiFetch(url, options) {
   if (window.__apiClient && typeof window.__apiClient.apiFetchRaw === 'function') {
     return window.__apiClient.apiFetchRaw(url, options);
   }
-  return fetch(url, options);
+  const method = String((options && options.method) || 'GET').toUpperCase();
+  const maxAttempts = method === 'GET' ? 3 : 1;
+  let res = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    res = await fetch(url, options);
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if ((ct.includes('text/html') || res.status === 502 || res.status === 503 || res.status === 504) && attempt < maxAttempts) {
+      await new Promise((r) => setTimeout(r, attempt * 1200));
+      continue;
+    }
+    break;
+  }
+  const ct = (res.headers.get('content-type') || '').toLowerCase();
+  let cachedText = null;
+  const readText = async () => {
+    if (cachedText === null) cachedText = await res.text();
+    return cachedText;
+  };
+  return {
+    ok: res.ok && !ct.includes('text/html'),
+    status: ct.includes('text/html') && res.ok ? 503 : res.status,
+    statusText: ct.includes('text/html') && res.ok ? 'Service Warming Up' : res.statusText,
+    headers: res.headers,
+    text: readText,
+    json: async () => {
+      const raw = await readText();
+      const trimmed = raw.trimStart().toLowerCase();
+      if (ct.includes('text/html') || trimmed.startsWith('<!doctype') || trimmed.startsWith('<html')) {
+        throw new Error('Server is warming up or temporarily unreachable. Please retry in a few seconds.');
+      }
+      return raw.trim() ? JSON.parse(raw) : null;
+    }
+  };
 }
 
 // ==========================================
@@ -6475,7 +6507,15 @@ async function updateActiveStockLivePrice() {
     }
 
     if (timeLabel) {
-      timeLabel.textContent = `Live • ${q.time_ist}`;
+      if (q.is_market_open) {
+        timeLabel.textContent = `Live • ${q.time_ist}`;
+      } else {
+        const pcTxt = (q.prev_close && Number(q.prev_close) > 0)
+          ? `Prev Close ₹${Number(q.prev_close).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+          : '';
+        const sessTxt = q.market_session_label || state.live?.sessionLabel || 'Market Closed';
+        timeLabel.textContent = pcTxt ? `${pcTxt} • ${sessTxt}` : sessTxt;
+      }
     }
 
     // Dynamic Market Cap, P/E, P/B, and 52W High/Low Synchronization
@@ -7132,6 +7172,22 @@ function renderStockOverview(data) {
   const changeContainer = document.getElementById('stockChangeContainer');
   const changeSpan = document.getElementById('stockChange');
   if (changeSpan) changeSpan.textContent = pr.change_formatted ? `${pr.change_formatted} (${pr.changePercent_formatted || '-'})` : '-';
+
+  const timeLabel = document.getElementById('stockPriceTimeLabel');
+  if (timeLabel) {
+    const isMktOpen = (pr.isMarketOpen !== undefined) ? Boolean(pr.isMarketOpen) : Boolean(state.live?.isMarketOpen);
+    const pcVal = Number(pr.previousClose);
+    const pcTxt = (pcVal && !isNaN(pcVal) && pcVal > 0)
+      ? `Prev Close ₹${pcVal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+      : '';
+    if (isMktOpen) {
+      timeLabel.textContent = pcTxt ? `${pcTxt} • Live` : 'Today • Live';
+    } else {
+      const sessTxt = pr.marketSessionLabel || state.live?.sessionLabel || 'Market Closed';
+      const dtTxt = pr.lastSessionDate ? ` (${pr.lastSessionDate})` : '';
+      timeLabel.textContent = pcTxt ? `${pcTxt} • ${sessTxt}${dtTxt}` : `${sessTxt}${dtTxt}`;
+    }
+  }
 
   const weekSpan = document.getElementById('stockWeekChange');
   const monthSpan = document.getElementById('stockMonthChange');
@@ -10684,14 +10740,15 @@ function generateSvgPathMarkup(points, width = 80, height = 24, isUp = null) {
 
   const min = Math.min(...cleanPts);
   const max = Math.max(...cleanPts);
-  const range = (max - min) || (min * 0.01) || 1;
-  const pad = 2;
-  const h = height - pad * 2;
+  const isFlat = Math.abs(max - min) < 1e-6;
+  const range = isFlat ? 1 : (max - min);
+  const pad = 3;
+  const h = Math.max(4, height - pad * 2);
   const w = width;
 
   const coords = cleanPts.map((p, i) => {
     const x = (i / (cleanPts.length - 1)) * w;
-    const y = height - pad - ((p - min) / range) * h;
+    const y = isFlat ? (height / 2) : (height - pad - ((p - min) / range) * h);
     return [x.toFixed(1), y.toFixed(1)];
   });
 
@@ -27819,7 +27876,7 @@ window.submitBulkAddStocks = async function () {
     btn.textContent = 'Adding...';
   }
   try {
-    const res = await fetch(`/api/watchlists/${encodeURIComponent(wlId)}/symbols/bulk`, {
+    const res = await legacyApiFetch(`/api/watchlists/${encodeURIComponent(wlId)}/symbols/bulk`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ raw_text: rawText })
@@ -27900,7 +27957,7 @@ window.handleWatchlistFileUpload = function (event) {
     try {
       const dataUrl = String(reader.result || '');
       const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
-      const res = await fetch('/api/watchlists/extract-upload', {
+      const res = await legacyApiFetch('/api/watchlists/extract-upload', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ filename: file.name, content_base64: base64 })
@@ -27986,7 +28043,7 @@ window.submitUploadExtractedStocks = async function () {
     confirmBtn.textContent = 'Adding...';
   }
   try {
-    const res = await fetch(`/api/watchlists/${encodeURIComponent(wlId)}/symbols/bulk`, {
+    const res = await legacyApiFetch(`/api/watchlists/${encodeURIComponent(wlId)}/symbols/bulk`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ symbols: selectedSymbols })
@@ -28044,7 +28101,7 @@ window.loadCustomIndexesView = async function (kind = 'all', forceRefresh = fals
   if (kind === 'portfolios' || kind === 'all') showLoading(portContainer, 'Portfolio');
 
   try {
-    const res = await fetch(`/api/custom-indexes?kind=${encodeURIComponent(kind)}&force_refresh=${forceRefresh ? 'true' : 'false'}`);
+    const res = await legacyApiFetch(`/api/custom-indexes?kind=${encodeURIComponent(kind)}&force_refresh=${forceRefresh ? 'true' : 'false'}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     const benchmark = data.benchmark || { name: 'NIFTY 50', monthPct: 0, yearPct: 0 };

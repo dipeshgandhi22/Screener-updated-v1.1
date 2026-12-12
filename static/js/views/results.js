@@ -406,6 +406,8 @@ async function refreshMissingQuotes(container, items) {
       body: JSON.stringify({ symbols: missing, force: false })
     });
     if (!res.ok) return;
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (!ct.includes('application/json')) return;
     const body = await res.json();
     const quotes = body.quotes || {};
 

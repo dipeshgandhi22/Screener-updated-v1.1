@@ -929,18 +929,35 @@ def _overlay_canonical_live_price(data: Dict[str, Any], symbol: str) -> Dict[str
 
         cmp = float(lq["cmp"])
         p = data.setdefault("price", {})
-        prev_close = float(lq.get("prev_close") or (p.get("previousClose") or cmp))
-        change = float(lq.get("change")) if lq.get("change") is not None else (cmp - prev_close)
-        change_pct = float(lq.get("change_pct")) if lq.get("change_pct") is not None else ((change / prev_close) * 100 if prev_close else 0.0)
+        existing_pc = safe_float(p.get("previousClose"))
+        lq_pc = safe_float(lq.get("prev_close"))
+        # Preserve genuine non-flattened previousClose over flattened off-market/IPO values
+        if lq_pc and lq_pc > 0 and abs(lq_pc - cmp) >= 1e-4:
+            prev_close = lq_pc
+        elif existing_pc and existing_pc > 0 and abs(existing_pc - cmp) >= 1e-4:
+            prev_close = existing_pc
+        else:
+            prev_close = lq_pc or existing_pc or cmp
+
+        if prev_close and prev_close > 0 and abs(cmp - prev_close) >= 1e-4:
+            change = cmp - prev_close
+            change_pct = (change / prev_close) * 100
+        else:
+            change = float(lq.get("change")) if lq.get("change") is not None else (cmp - prev_close)
+            change_pct = float(lq.get("change_pct")) if lq.get("change_pct") is not None else ((change / prev_close) * 100 if prev_close else 0.0)
 
         p["cmp"] = cmp
         p["cmp_formatted"] = format_inr_price(cmp)
-        p["previousClose"] = prev_close
+        p["previousClose"] = round(prev_close, 2) if prev_close else None
+        p["previousClose_formatted"] = format_inr_price(prev_close) if prev_close else "-"
         p["change"] = round(change, 2)
         p["change_formatted"] = ("+" if change > 0 else "") + format_indian_num(change, decimals=2)
         p["changePercent"] = round(change_pct, 2)
         p["changePercent_formatted"] = ("+" if change_pct > 0 else "") + f"{change_pct:.2f}%"
         p["is_positive"] = change >= 0
+        mkt_st = quote_service.get_market_status()
+        p["isMarketOpen"] = bool(mkt_st.get("is_open"))
+        p["marketSessionLabel"] = mkt_st.get("session_label") or "Market Closed"
 
         if lq.get("day_high") is not None:
             p["dayHigh"] = float(lq["day_high"])
@@ -1075,7 +1092,8 @@ def get_stock_details(symbol: str, force_refresh: bool = False) -> Dict[str, Any
 
     # Per-share prices: prioritize live series price or latest historical close over stale listing price
     cmp = safe_float(info_sm.get("regularMarketPrice") or info.get("currentPrice") or info.get("regularMarketPrice"))
-    prev_close = safe_float(info_sm.get("previousClose") or info.get("previousClose") or info.get("regularMarketPreviousClose"))
+    info_prev_close = safe_float(info_sm.get("regularMarketPreviousClose") or info_sm.get("previousClose") or info.get("regularMarketPreviousClose") or info.get("previousClose"))
+    prev_close = info_prev_close
 
     canonical_change = None
     canonical_change_pct = None
@@ -1084,22 +1102,30 @@ def get_stock_details(symbol: str, force_refresh: bool = False) -> Dict[str, Any
         lq = quote_service.get_canonical_price_info(norm_symbol, fetch_network=True)
         if lq and lq.get("cmp"):
             cmp = float(lq["cmp"])
-            if lq.get("prev_close"):
-                prev_close = float(lq["prev_close"])
-            if lq.get("change") is not None:
-                canonical_change = float(lq["change"])
-            if lq.get("change_pct") is not None:
-                canonical_change_pct = float(lq["change_pct"])
+            lq_prev = safe_float(lq.get("prev_close"))
+            # Never overwrite a valid non-flattened prev_close with a flattened lq_prev == cmp
+            if lq_prev and lq_prev > 0 and (abs(lq_prev - cmp) >= 1e-4 or prev_close is None or prev_close <= 0):
+                prev_close = lq_prev
+                if lq.get("change") is not None:
+                    canonical_change = float(lq["change"])
+                if lq.get("change_pct") is not None:
+                    canonical_change_pct = float(lq["change_pct"])
     except Exception:
         pass
 
     if hist_last_close and (cmp is None or cmp <= 0):
         cmp = hist_last_close
-    if hist_prev_close and (prev_close is None or prev_close <= 0 or (abs(prev_close - cmp) < 1e-4 and hist_prev_close != cmp)):
+    if hist_prev_close and (prev_close is None or prev_close <= 0 or (cmp is not None and abs(prev_close - cmp) < 1e-4 and abs(hist_prev_close - cmp) >= 1e-4)):
         prev_close = hist_prev_close
+        canonical_change = None
+        canonical_change_pct = None
+    if info_prev_close and info_prev_close > 0 and (prev_close is None or prev_close <= 0 or (cmp is not None and abs(prev_close - cmp) < 1e-4 and abs(info_prev_close - cmp) >= 1e-4)):
+        prev_close = info_prev_close
+        canonical_change = None
+        canonical_change_pct = None
 
     if cmp and prev_close and prev_close > 0:
-        if canonical_change is not None:
+        if canonical_change is not None and (abs(canonical_change) >= 1e-4 or abs(cmp - prev_close) < 1e-4):
             change_rs = canonical_change
             change_pct = canonical_change_pct if canonical_change_pct is not None else ((change_rs / prev_close) * 100)
         else:
@@ -1142,6 +1168,25 @@ def get_stock_details(symbol: str, force_refresh: bool = False) -> Dict[str, Any
         logger.warning(f"Error computing thewrap for {norm_symbol}: {e}")
 
     # Ensure robust fallback if sparklines are empty (< 2 points)
+    # 1) For newly listed IPOs / sparse daily history (< 2 bars), fetch 5d 15m intraday trajectory
+    if not stock_sparklines.get("1m") or len(stock_sparklines.get("1m", [])) < 2:
+        try:
+            h_intra = t.history(period="5d", interval="15m")
+            if h_intra is not None and not h_intra.empty and "Close" in h_intra:
+                intra_pts = [round(float(x), 2) for x in h_intra["Close"].dropna().tolist() if x and float(x) > 0]
+                if prev_close and prev_close > 0 and (not intra_pts or abs(intra_pts[0] - prev_close) >= 0.05):
+                    intra_pts.insert(0, round(float(prev_close), 2))
+                if cmp and cmp > 0 and (not intra_pts or abs(intra_pts[-1] - cmp) >= 0.05):
+                    intra_pts.append(round(float(cmp), 2))
+                if len(intra_pts) >= 2:
+                    # Downsample to <= 30 clean points preserving endpoints
+                    if len(intra_pts) > 30:
+                        step = (len(intra_pts) - 1) / 29.0
+                        intra_pts = [intra_pts[int(round(i * step))] for i in range(30)]
+                    stock_sparklines = {"1m": intra_pts, "3m": list(intra_pts), "6m": list(intra_pts), "12m": list(intra_pts)}
+        except Exception:
+            pass
+
     if not stock_sparklines.get("1m") or len(stock_sparklines.get("1m", [])) < 2:
         clean_key = norm_symbol.replace(".NS", "").replace(".BO", "")
         for cache_fn in ["index_cache_BSE-500.json", "index_cache_BSE-100.json", "closing_breadth_cache.json"]:
@@ -1166,10 +1211,14 @@ def get_stock_details(symbol: str, force_refresh: bool = False) -> Dict[str, Any
                 except Exception:
                     pass
 
-        # Final defensive fallback: flat trend at current cmp so frontend never breaks
+        # Final defensive fallback: use [prev_close, cmp] if distinct, else flat trend at current cmp
         if (not stock_sparklines.get("1m") or len(stock_sparklines.get("1m", [])) < 2) and cmp and cmp > 0:
-            flat_pts = [round(float(cmp), 2)] * 15
-            stock_sparklines = {"1m": flat_pts, "3m": flat_pts, "6m": flat_pts, "12m": flat_pts}
+            if prev_close and prev_close > 0 and abs(cmp - prev_close) >= 0.01:
+                pts_2 = [round(float(prev_close), 2), round(float(cmp), 2)]
+                stock_sparklines = {"1m": pts_2, "3m": list(pts_2), "6m": list(pts_2), "12m": list(pts_2)}
+            else:
+                flat_pts = [round(float(cmp), 2)] * 15
+                stock_sparklines = {"1m": flat_pts, "3m": flat_pts, "6m": flat_pts, "12m": flat_pts}
 
     if thewrap_data is None:
         stk_sec = info.get("sector") or (sme_data.get("sector") if sme_data else "") or ""
@@ -1183,6 +1232,12 @@ def get_stock_details(symbol: str, force_refresh: bool = False) -> Dict[str, Any
     price_was_corrected = bool(raw_info_price and cmp and abs(cmp - raw_info_price) / raw_info_price > 0.2)
 
     shares = safe_float(info.get("sharesOutstanding") or info.get("impliedSharesOutstanding"))
+    if not shares or shares <= 0:
+        # Derive implied shares for newly listed IPOs when Yahoo omits sharesOutstanding (e.g. totalRevenue / revenuePerShare)
+        tot_rev = safe_float(info.get("totalRevenue"))
+        rev_ps = safe_float(info.get("revenuePerShare"))
+        if tot_rev and rev_ps and tot_rev > 0 and rev_ps > 0:
+            shares = tot_rev / rev_ps
     if price_was_corrected and shares and cmp:
         market_cap = shares * cmp
     else:
@@ -1199,6 +1254,10 @@ def get_stock_details(symbol: str, force_refresh: bool = False) -> Dict[str, Any
             low_52 = float(hist_stock["Close"].min())
 
     eps_ttm = safe_float(info.get("epsTrailingTwelveMonths"))
+    if (not eps_ttm or eps_ttm == 0) and shares and shares > 0:
+        ni_common = safe_float(info.get("netIncomeToCommon"))
+        if ni_common is not None and ni_common != 0:
+            eps_ttm = ni_common / shares
     if price_was_corrected and cmp and eps_ttm and eps_ttm > 0:
         trailing_pe = round(cmp / eps_ttm, 2)
     else:
@@ -1612,7 +1671,8 @@ def get_stock_details(symbol: str, force_refresh: bool = False) -> Dict[str, Any
         "price": {
             "cmp": cmp,
             "cmp_formatted": format_inr_price(cmp),
-            "previousClose": prev_close,
+            "previousClose": round(prev_close, 2) if prev_close is not None else None,
+            "previousClose_formatted": format_inr_price(prev_close) if prev_close is not None else "-",
             "change": round(change_rs, 2) if change_rs is not None else None,
             "change_formatted": ("+" if (change_rs and change_rs > 0) else "") + format_indian_num(change_rs, decimals=2) if change_rs is not None else "-",
             "changePercent": round(change_pct, 2) if change_pct is not None else None,
@@ -1622,6 +1682,9 @@ def get_stock_details(symbol: str, force_refresh: bool = False) -> Dict[str, Any
             "monthPercent": month_pct,
             "monthPercent_formatted": (("+" if (month_pct and month_pct > 0) else "") + f"{month_pct:.2f}%") if month_pct is not None else "-",
             "is_positive": (change_rs >= 0) if change_rs is not None else True,
+            "lastSessionDate": hist_stock.index[-1].strftime("%d %b %Y") if (hist_stock is not None and not hist_stock.empty and hasattr(hist_stock.index[-1], "strftime")) else None,
+            "isMarketOpen": bool(quote_service.get_market_status().get("is_open")),
+            "marketSessionLabel": quote_service.get_market_status().get("session_label") or "Market Closed",
             "sparklines": stock_sparklines,
             "sparkline": stock_sparklines.get("1m", []),
         },
@@ -2579,14 +2642,18 @@ def get_chart_data(symbol: str, period: str = "1y") -> Dict[str, Any]:
             except Exception:
                 pass
 
-    # ONLY for genuinely new IPOs listed today/yesterday AND period is 1mo or 3mo: fetch 1mo/1h intraday history
-    if (hist is None or len(hist) <= 2) and norm_symbol not in INDEX_CHART_PROXIES and period in ["1mo", "3mo"]:
-        try:
-            h_intra = t.history(period="1mo", interval="1h")
-            if h_intra is not None and not h_intra.empty and len(h_intra) > (len(hist) if hist is not None else 0):
-                hist = h_intra.dropna(subset=["Close"])
-        except Exception as e:
-            logger.debug(f"Failed to fetch intraday candles for {norm_symbol}: {e}")
+    # For genuinely new IPOs with <= 2 daily sessions, fall back to intraday candles on any chart timeframe
+    if (hist is None or len(hist) <= 2) and norm_symbol not in INDEX_CHART_PROXIES:
+        for intra_period, intra_interval in (("5d", "15m"), ("1mo", "1h")):
+            try:
+                h_intra = t.history(period=intra_period, interval=intra_interval)
+                if h_intra is not None and not h_intra.empty:
+                    h_intra = h_intra.dropna(subset=["Close"])
+                    if len(h_intra) > (len(hist) if hist is not None else 0):
+                        hist = h_intra
+                        break
+            except Exception as e:
+                logger.debug(f"Failed to fetch intraday candles ({intra_interval}) for {norm_symbol}: {e}")
 
     if hist is None or hist.empty:
         return {
@@ -2671,9 +2738,9 @@ def get_chart_data(symbol: str, period: str = "1y") -> Dict[str, Any]:
     except Exception:
         pass
 
-    # TheWrap TA Flowchart & Stage 2 Analysis (strictly using authentic live CMP)
+    # TheWrap TA Flowchart & Stage 2 Analysis (strictly using daily bars + authentic live CMP)
     thewrap_analysis = compute_thewrap_and_stage(
-        hist, live_cmp,
+        None if is_intraday else hist, live_cmp,
         symbol=norm_symbol,
         mcap_cr=stk_mcap,
         sector=stk_sec,

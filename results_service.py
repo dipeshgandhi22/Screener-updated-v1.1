@@ -3123,17 +3123,32 @@ def get_recent_results_widgets(limit: int = 5000, force_refresh: bool = False) -
 
         return persisted[:limit]
 
-    # 4. Cold start with no saved results: synchronously extract EXPANDED_UNIVERSE
+    # 4. Cold start with no saved results: trigger non-blocking full background sync immediately
+    # and run a fast, bounded 4-second parallel seed so HTTP callers never time out behind proxies.
+    if not _IS_BACKGROUND_REFRESHING:
+        trigger_background_results_refresh(force=True)
+
     widgets: List[Dict[str, Any]] = []
     seen_symbols = set()
-    for sym in EXPANDED_UNIVERSE[:30]:
-        try:
-            w = extract_widget_for_stock(sym)
-            if w and w.get("highlights", {}).get("revenue"):
-                widgets.append(w)
-                seen_symbols.add(sym)
-        except Exception:
-            pass
+    seed_deadline = time.monotonic() + 4.0
+    seed_pool = ThreadPoolExecutor(max_workers=4)
+    try:
+        futures = [(sym, seed_pool.submit(extract_widget_for_stock, sym)) for sym in EXPANDED_UNIVERSE[:6]]
+        for sym, fut in futures:
+            remaining = seed_deadline - time.monotonic()
+            if remaining <= 0.05:
+                if not fut.done():
+                    continue
+                remaining = 0
+            try:
+                w = fut.result(timeout=remaining)
+                if w and w.get("highlights", {}).get("revenue") and sym not in seen_symbols:
+                    widgets.append(w)
+                    seen_symbols.add(sym)
+            except Exception:
+                pass
+    finally:
+        seed_pool.shutdown(wait=False)
 
     if widgets:
         with _RESULTS_LOCK:

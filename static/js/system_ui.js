@@ -34,11 +34,27 @@
   }
 
   async function fetchJson(url, options) {
-    const resp = await fetch(url, options);
-    if (!resp.ok) {
-      throw new Error(`HTTP ${resp.status} for ${url}`);
+    const method = String((options && options.method) || "GET").toUpperCase();
+    const maxAttempts = method === "GET" ? 3 : 1;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const resp = await fetch(url, options);
+      const ct = (resp.headers.get("content-type") || "").toLowerCase();
+      const isHtml = ct.includes("text/html");
+      if ((isHtml || resp.status === 502 || resp.status === 503 || resp.status === 504) && attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, attempt * 1200));
+        continue;
+      }
+      const rawText = await resp.text();
+      const trimmed = rawText.trimStart().toLowerCase();
+      if (isHtml || trimmed.startsWith("<!doctype") || trimmed.startsWith("<html")) {
+        throw new Error("Server is warming up or temporarily unreachable. Please retry in a few seconds.");
+      }
+      if (!resp.ok) {
+        throw new Error(`HTTP ${resp.status} for ${url}`);
+      }
+      return rawText.trim() ? JSON.parse(rawText) : null;
     }
-    return resp.json();
+    throw new Error(`Unable to reach ${url}`);
   }
 
   async function savePrefs(updates) {
@@ -543,7 +559,8 @@
       attempts += 1;
       try {
         const resp = await fetch(`/api/system/info?_t=${Date.now()}`, { cache: "no-store" });
-        if (resp.ok) {
+        const ct = (resp.headers.get("content-type") || "").toLowerCase();
+        if (resp.ok && ct.includes("application/json")) {
           setSettingsUpdateStatusBanner("Update complete! Reloading terminal...", "success");
           setTimeout(() => window.location.reload(), 450);
           return;
@@ -573,7 +590,14 @@
         },
         body: JSON.stringify({ restart: true, auto_install_deps: true }),
       });
-      const data = await resp.json().catch(() => ({ ok: false, error: `HTTP ${resp.status}` }));
+      const ct = (resp.headers.get("content-type") || "").toLowerCase();
+      const rawText = await resp.text();
+      let data = { ok: false, error: `HTTP ${resp.status}` };
+      if (!ct.includes("text/html") && !rawText.trimStart().toLowerCase().startsWith("<!doctype")) {
+        try { data = JSON.parse(rawText); } catch (_e) { /* keep default */ }
+      } else {
+        data = { ok: false, error: "Server is warming up or temporarily unreachable. Please retry in a few seconds." };
+      }
 
       if (!resp.ok || !data.ok) {
         setSettingsUpdateStatusBanner(data.error || data.detail || `Update failed (HTTP ${resp.status}).`, "error");

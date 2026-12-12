@@ -707,7 +707,7 @@ def get_index_ticker_data(index_key: str = "NIFTY") -> Dict[str, Any]:
     stocks_data = []
 
     try:
-        df = yf.download(symbols, period="5d", interval="1d", progress=False, auto_adjust=False)
+        df = yf.download(symbols, period="5d", interval="1d", progress=False, auto_adjust=False, timeout=6)
         close_df = df["Close"] if not df.empty and "Close" in df else None
 
         for item in constituents:
@@ -742,11 +742,11 @@ def get_index_ticker_data(index_key: str = "NIFTY") -> Dict[str, Any]:
         "indexKey": lookup_key,
         "indexName": index_name,
         "symbol": index_symbol,
-        "cmp": round(cmp, 2),
-        "prevClose": round(prev_close, 2),
-        "change": round(change, 2),
-        "pct": round(pct, 2),
-        "is_positive": pct >= 0,
+        "cmp": round(cmp, 2) if cmp is not None else None,
+        "prevClose": round(prev_close, 2) if prev_close is not None else None,
+        "change": round(change, 2) if change is not None else None,
+        "pct": round(pct, 2) if pct is not None else None,
+        "is_positive": (pct >= 0) if pct is not None else True,
         "sparkline": spark_pts,
         "constituents": stocks_data
     }

@@ -447,7 +447,7 @@ def _adjust_for_corporate_actions(last_price: float, prev_close: float) -> Tuple
     return prev_close, {"is_adjusted": False, "factor": 1.0}
 
 
-def _extract_quote_from_fast_info(clean_sym: str, yf_ticker: str, fi: Any) -> Dict[str, Any]:
+def _extract_quote_from_fast_info(clean_sym: str, yf_ticker: str, fi: Any, ticker_obj: Any = None) -> Dict[str, Any]:
     """Helper to convert yfinance fast_info into a clean quote dictionary with corporate action normalization."""
     last_price = safe_float(getattr(fi, "last_price", None))
     # Prefer regular_market_previous_close (true prior session close) over previous_close (often chartPreviousClose)
@@ -465,40 +465,58 @@ def _extract_quote_from_fast_info(clean_sym: str, yf_ticker: str, fi: Any) -> Di
     # Apply Corporate Action Adjustment (Stock Split / Bonus / Consolidation)
     prev_close, corp_action = _adjust_for_corporate_actions(last_price, raw_prev_close)
 
-    # Off-Market / Weekend / Holiday Zero-Change Immunity:
-    # If Yahoo fast_info reports raw_prev_close == last_price or raw_prev_close is None,
-    # probe existing verified atlas quotes or daily bars to preserve the genuine previous close.
-    if last_price is not None and (raw_prev_close is None or abs(last_price - raw_prev_close) < 1e-4):
+    # Off-Market / Weekend / Holiday / Day-1 IPO Previous-Close Resolution:
+    # Yahoo fast_info frequently returns previous_close=None (new IPOs) or previous_close==last_price (holidays/weekends).
+    # Resolve true prior-session close without cross-contaminating .BO with .NS cache entries.
+    if last_price is not None and (prev_close is None or prev_close <= 0 or abs(last_price - prev_close) < 1e-4):
+        is_bse = yf_ticker.endswith(".BO")
         atlas_map = _get_atlas_cache()
         base_sym = clean_sym.replace("-SM", "").replace("-ST", "").replace(".NS", "").replace(".BO", "")
-        entry = atlas_map.get(clean_sym) or atlas_map.get(base_sym) or atlas_map.get(yf_ticker)
-        if entry and entry.get("prev_close"):
-            entry_prev = float(entry["prev_close"])
-            if entry_prev > 0 and abs(last_price - entry_prev) >= 0.01:
+        # Only consult bare NSE atlas entries for non-BSE tickers to prevent cross-exchange contamination
+        entry = atlas_map.get(yf_ticker) if is_bse else (atlas_map.get(yf_ticker) or atlas_map.get(clean_sym) or atlas_map.get(base_sym))
+        if entry:
+            entry_cmp = safe_float(entry.get("cmp"))
+            entry_prev = safe_float(entry.get("prev_close"))
+            # Only trust atlas prev_close if it was NOT itself flattened (entry_prev != entry_cmp)
+            if entry_prev and entry_prev > 0 and (entry_cmp is None or abs(entry_cmp - entry_prev) >= 0.01) and abs(last_price - entry_prev) >= 0.01:
                 prev_close = entry_prev
                 raw_prev_close = entry_prev
-        elif entry and entry.get("day_pct") and abs(float(entry["day_pct"])) > 0.01:
-            prev_close = round(last_price / (1.0 + float(entry["day_pct"]) / 100.0), 2)
-            raw_prev_close = prev_close
+            elif entry.get("day_pct") and abs(float(entry["day_pct"])) > 0.01:
+                prev_close = round(last_price / (1.0 + float(entry["day_pct"]) / 100.0), 2)
+                raw_prev_close = prev_close
 
-        # Fallback to in-memory quote cache
-        if (prev_close is None or abs(last_price - prev_close) < 1e-4) and yf_ticker in _QUOTE_CACHE:
+        # Fallback to exact-ticker in-memory quote cache
+        if (prev_close is None or prev_close <= 0 or abs(last_price - prev_close) < 1e-4) and yf_ticker in _QUOTE_CACHE:
             _, cached_q = _QUOTE_CACHE[yf_ticker]
             if cached_q and cached_q.get("prev_close") and abs(float(cached_q["prev_close"]) - last_price) >= 0.01:
                 prev_close = float(cached_q["prev_close"])
                 raw_prev_close = prev_close
 
-        # Only probe 5d historical closes if completely unresolvable and market is active
-        if (prev_close is None or abs(last_price - prev_close) < 1e-4) and is_indian_market_open():
+        # Probe 5d historical closes (ALWAYS — including weekends & holidays when Yahoo flattens fast_info!)
+        if prev_close is None or prev_close <= 0 or abs(last_price - prev_close) < 1e-4:
             try:
-                t_obj = yf.Ticker(yf_ticker)
+                t_obj = ticker_obj or yf.Ticker(yf_ticker)
                 hist_df = t_obj.history(period="5d")
                 if hist_df is not None and len(hist_df) >= 2 and "Close" in hist_df:
-                    c_last = float(hist_df["Close"].iloc[-1])
-                    c_prev = float(hist_df["Close"].iloc[-2])
-                    if c_prev > 0 and abs(c_last - c_prev) >= 0.01:
-                        prev_close = round(c_prev, 2)
-                        raw_prev_close = prev_close
+                    closes = hist_df["Close"].dropna()
+                    if len(closes) >= 2:
+                        c_last = float(closes.iloc[-1])
+                        c_prev = float(closes.iloc[-2])
+                        if c_prev > 0 and abs(c_last - c_prev) >= 0.01:
+                            prev_close = round(c_prev, 2)
+                            raw_prev_close = prev_close
+            except Exception:
+                pass
+
+        # Final fallback for Day-1 IPOs (len(hist) == 1) or stubborn holiday flattening: read Ticker.info
+        if prev_close is None or prev_close <= 0 or abs(last_price - prev_close) < 1e-4:
+            try:
+                t_obj = ticker_obj or yf.Ticker(yf_ticker)
+                t_info = t_obj.info or {}
+                info_prev = safe_float(t_info.get("regularMarketPreviousClose") or t_info.get("previousClose"))
+                if info_prev and info_prev > 0:
+                    prev_close, corp_action = _adjust_for_corporate_actions(last_price, info_prev)
+                    raw_prev_close = info_prev
             except Exception:
                 pass
 
@@ -511,6 +529,7 @@ def _extract_quote_from_fast_info(clean_sym: str, yf_ticker: str, fi: Any) -> Di
 
     is_pos = change >= 0
     now_ist = datetime.now(IST)
+    mkt_status = get_market_status()
 
     return {
         "symbol": clean_sym,
@@ -535,7 +554,8 @@ def _extract_quote_from_fast_info(clean_sym: str, yf_ticker: str, fi: Any) -> Di
         "market_cap": mcap,
         "time_ist": now_ist.strftime("%H:%M:%S IST"),
         "timestamp": int(time.time()),
-        "is_market_open": is_indian_market_open()
+        "is_market_open": bool(mkt_status.get("is_open")),
+        "market_session_label": mkt_status.get("session_label") or "Market Closed",
     }
 
 
@@ -1037,7 +1057,7 @@ def get_live_quote(symbol: str, force_refresh: bool = False) -> Dict[str, Any]:
                 fi_bse = t_bse.fast_info
                 lp_bse = safe_float(getattr(fi_bse, "last_price", None))
                 if lp_bse and lp_bse > 0:
-                    q = _extract_quote_from_fast_info(clean_sym, bse_ticker, fi_bse)
+                    q = _extract_quote_from_fast_info(clean_sym, bse_ticker, fi_bse, ticker_obj=t_bse)
                     _QUOTE_CACHE[yf_ticker] = (now, q)
                     _QUOTE_CACHE[bse_ticker] = (now, q)
                     return q
@@ -1046,10 +1066,21 @@ def get_live_quote(symbol: str, force_refresh: bool = False) -> Dict[str, Any]:
 
         # History fallback if fast_info last_price is None or 0
         if last_price is None or last_price <= 0:
-            hist = t.history(period="2d")
+            hist = t.history(period="5d")
             if not hist.empty and "Close" in hist:
-                last_price = float(hist["Close"].iloc[-1])
-                prev_close = float(hist["Close"].iloc[-2]) if len(hist) >= 2 else last_price
+                closes = hist["Close"].dropna()
+                last_price = float(closes.iloc[-1])
+                prev_close = float(closes.iloc[-2]) if len(closes) >= 2 else None
+                if prev_close is None or prev_close <= 0 or abs(last_price - prev_close) < 1e-4:
+                    try:
+                        t_info = t.info or {}
+                        info_prev = safe_float(t_info.get("regularMarketPreviousClose") or t_info.get("previousClose"))
+                        if info_prev and info_prev > 0:
+                            prev_close = info_prev
+                    except Exception:
+                        pass
+                if prev_close is None or prev_close <= 0:
+                    prev_close = last_price
                 day_high = float(hist["High"].iloc[-1]) if "High" in hist else last_price
                 day_low = float(hist["Low"].iloc[-1]) if "Low" in hist else last_price
                 vol = float(hist["Volume"].iloc[-1]) if "Volume" in hist else 0
@@ -1058,6 +1089,7 @@ def get_live_quote(symbol: str, force_refresh: bool = False) -> Dict[str, Any]:
                 change_pct = round((change / prev_close) * 100, 2) if prev_close > 0 else 0.0
                 is_pos = change >= 0
                 now_ist = datetime.now(IST)
+                mkt_status = get_market_status()
 
                 quote = {
                     "symbol": clean_sym,
@@ -1080,12 +1112,13 @@ def get_live_quote(symbol: str, force_refresh: bool = False) -> Dict[str, Any]:
                     "market_cap": None,
                     "time_ist": now_ist.strftime("%H:%M:%S IST"),
                     "timestamp": int(now),
-                    "is_market_open": is_indian_market_open()
+                    "is_market_open": bool(mkt_status.get("is_open")),
+                    "market_session_label": mkt_status.get("session_label") or "Market Closed",
                 }
                 _QUOTE_CACHE[yf_ticker] = (now, quote)
                 return quote
 
-        quote = _extract_quote_from_fast_info(clean_sym, yf_ticker, fi)
+        quote = _extract_quote_from_fast_info(clean_sym, yf_ticker, fi, ticker_obj=t)
         _QUOTE_CACHE[yf_ticker] = (now, quote)
         _trim_quote_cache_if_needed()
         return quote
@@ -1170,36 +1203,41 @@ def get_canonical_price_info(symbol: str, fetch_network: bool = False) -> Dict[s
 
     clean_sym, yf_ticker = normalize_quote_symbol(symbol)
     base_sym = clean_sym.replace("-SM", "").replace("-ST", "").replace(".NS", "").replace(".BO", "")
+    is_bse = yf_ticker.endswith(".BO")
 
-    # 1. Thread-safe check of live _UNIVERSE_SNAPSHOT first
+    # 1. Thread-safe check of live _UNIVERSE_SNAPSHOT first (respect exchange suffix for .BO)
     with _CACHE_LOCK:
-        snap = _UNIVERSE_SNAPSHOT.get(clean_sym) or _UNIVERSE_SNAPSHOT.get(base_sym) or _UNIVERSE_SNAPSHOT.get(yf_ticker)
+        snap = _UNIVERSE_SNAPSHOT.get(yf_ticker) if is_bse else (_UNIVERSE_SNAPSHOT.get(yf_ticker) or _UNIVERSE_SNAPSHOT.get(clean_sym) or _UNIVERSE_SNAPSHOT.get(base_sym))
         if snap and snap.get("cmp") and float(snap["cmp"]) > 0:
             cmp_v = float(snap["cmp"])
-            pc_v = float(snap.get("prev_close") or cmp_v)
-            chg_v = round(float(snap.get("change") if snap.get("change") is not None else (cmp_v - pc_v)), 2)
-            pct_v = round(float(snap.get("change_pct") if snap.get("change_pct") is not None else ((chg_v / pc_v) * 100 if pc_v > 0 else 0.0)), 2)
-            return {
-                "symbol": clean_sym,
-                "ticker": yf_ticker,
-                "cmp": cmp_v,
-                "cmp_formatted": format_inr_price(cmp_v),
-                "prev_close": pc_v,
-                "change": chg_v,
-                "change_formatted": f"{'+' if chg_v >= 0 else ''}{chg_v:.2f}",
-                "change_pct": pct_v,
-                "change_pct_formatted": f"{'+' if pct_v >= 0 else ''}{pct_v:.2f}%",
-                "is_positive": chg_v >= 0
-            }
+            pc_v = safe_float(snap.get("prev_close"))
+            # Skip flattened snapshot when caller explicitly wants live network resolution
+            if not (fetch_network and (pc_v is None or abs(cmp_v - pc_v) < 1e-4)):
+                pc_v = pc_v if (pc_v and pc_v > 0) else cmp_v
+                chg_v = round(float(snap.get("change") if snap.get("change") is not None else (cmp_v - pc_v)), 2)
+                pct_v = round(float(snap.get("change_pct") if snap.get("change_pct") is not None else ((chg_v / pc_v) * 100 if pc_v > 0 else 0.0)), 2)
+                return {
+                    "symbol": clean_sym,
+                    "ticker": yf_ticker,
+                    "cmp": cmp_v,
+                    "cmp_formatted": format_inr_price(cmp_v),
+                    "prev_close": pc_v,
+                    "change": chg_v,
+                    "change_formatted": f"{'+' if chg_v >= 0 else ''}{chg_v:.2f}",
+                    "change_pct": pct_v,
+                    "change_pct_formatted": f"{'+' if pct_v >= 0 else ''}{pct_v:.2f}%",
+                    "is_positive": chg_v >= 0
+                }
 
-        # 2. Check in-memory quote cache (honor between background ticks rather than dropping back to stale disk JSON)
-        if yf_ticker in _QUOTE_CACHE or clean_sym in _QUOTE_CACHE:
-            cached_val = _QUOTE_CACHE.get(yf_ticker) or _QUOTE_CACHE.get(clean_sym)
-            if cached_val and isinstance(cached_val, tuple) and len(cached_val) == 2:
-                _, q = cached_val
-                if q and q.get("cmp") and float(q["cmp"]) > 0:
-                    cmp_v = float(q["cmp"])
-                    pc_v = float(q.get("prev_close") or cmp_v)
+        # 2. Check exact-ticker in-memory quote cache
+        cached_val = _QUOTE_CACHE.get(yf_ticker) if is_bse else (_QUOTE_CACHE.get(yf_ticker) or _QUOTE_CACHE.get(clean_sym))
+        if cached_val and isinstance(cached_val, tuple) and len(cached_val) == 2:
+            _, q = cached_val
+            if q and q.get("cmp") and float(q["cmp"]) > 0:
+                cmp_v = float(q["cmp"])
+                pc_v = safe_float(q.get("prev_close"))
+                if not (fetch_network and (pc_v is None or abs(cmp_v - pc_v) < 1e-4)):
+                    pc_v = pc_v if (pc_v and pc_v > 0) else cmp_v
                     chg_v = round(float(q.get("change") if q.get("change") is not None else (cmp_v - pc_v)), 2)
                     pct_v = round(float(q.get("change_pct") if q.get("change_pct") is not None else ((chg_v / pc_v) * 100 if pc_v > 0 else 0.0)), 2)
                     return {
@@ -1215,25 +1253,27 @@ def get_canonical_price_info(symbol: str, fetch_network: bool = False) -> Dict[s
                         "is_positive": chg_v >= 0
                     }
 
-    # 3. Live Quote fetch when fetch_network is explicitly True
+    # 3. Live Quote fetch when fetch_network is explicitly True (preserve exact yf_ticker so .BO is never rewritten to .NS!)
     if fetch_network:
-        live = get_live_quote(clean_sym)
+        live = get_live_quote(yf_ticker)
         if live and live.get("cmp") and float(live["cmp"]) > 0:
             cmp_v = float(live["cmp"])
-            pc_v = float(live.get("prev_close") or cmp_v)
+            pc_v = safe_float(live.get("prev_close"))
+            pc_v = pc_v if (pc_v and pc_v > 0) else cmp_v
             chg_v = round(float(live.get("change") if live.get("change") is not None else (cmp_v - pc_v)), 2)
             pct_v = round(float(live.get("change_pct") if live.get("change_pct") is not None else ((chg_v / pc_v) * 100 if pc_v > 0 else 0.0)), 2)
-            
-            # Keep in-memory Atlas cache synchronized with live quote
-            try:
-                atlas_m = _get_atlas_cache()
-                ent = atlas_m.get(clean_sym) or atlas_m.get(base_sym)
-                if ent and isinstance(ent, dict):
-                    ent["cmp"] = cmp_v
-                    ent["prev_close"] = pc_v
-                    ent["day_pct"] = pct_v
-            except Exception:
-                pass
+
+            # Keep in-memory Atlas cache synchronized only for matching exchange
+            if not is_bse:
+                try:
+                    atlas_m = _get_atlas_cache()
+                    ent = atlas_m.get(clean_sym) or atlas_m.get(base_sym)
+                    if ent and isinstance(ent, dict):
+                        ent["cmp"] = cmp_v
+                        ent["prev_close"] = pc_v
+                        ent["day_pct"] = pct_v
+                except Exception:
+                    pass
 
             return {
                 "symbol": clean_sym,
@@ -1248,9 +1288,9 @@ def get_canonical_price_info(symbol: str, fetch_network: bool = False) -> Dict[s
                 "is_positive": chg_v >= 0
             }
 
-    # 3. Check verified Atlas quotes cache
+    # 3. Check verified Atlas quotes cache (respect exchange for .BO)
     atlas_map = _get_atlas_cache()
-    entry = atlas_map.get(clean_sym) or atlas_map.get(base_sym) or atlas_map.get(yf_ticker)
+    entry = atlas_map.get(yf_ticker) if is_bse else (atlas_map.get(yf_ticker) or atlas_map.get(clean_sym) or atlas_map.get(base_sym))
     if entry and entry.get("cmp") and float(entry["cmp"]) > 0:
         cmp_v = float(entry["cmp"])
         pc_v = float(entry.get("prev_close") or cmp_v)
@@ -1370,7 +1410,11 @@ def _parse_download_df(df: Any, chunk_tuples: List[Tuple[str, str]]) -> Tuple[Di
                 missing.append((clean_sym, yf_ticker))
                 continue
 
-            prev_close = safe_float(closes.iloc[-2]) if len(closes) >= 2 else last_price
+            prev_close = safe_float(closes.iloc[-2]) if len(closes) >= 2 else None
+            if prev_close is None or prev_close <= 0:
+                # Day-1 IPO or single-bar symbol: defer to get_live_quote so Ticker.info resolves true previousClose
+                missing.append((clean_sym, yf_ticker))
+                continue
             if prev_close and prev_close > 0:
                 prev_close, _ = _adjust_for_corporate_actions(last_price, prev_close)
             day_open = safe_float(sub["Open"].dropna().iloc[-1]) if "Open" in sub and not sub["Open"].dropna().empty else last_price
@@ -1431,31 +1475,40 @@ def get_live_quotes_batch(symbols: List[str], force_refresh: bool = False) -> Di
         if not clean_sym or clean_sym in seen_syms:
             continue
         seen_syms.add(clean_sym)
-        
+        is_bse = yf_ticker.endswith(".BO")
+
         if not force_refresh and yf_ticker in _QUOTE_CACHE:
             cached_ts, cached_quote = _QUOTE_CACHE[yf_ticker]
             cached_cmp = cached_quote.get("cmp")
-            if (now - cached_ts < effective_ttl) and cached_cmp is not None and cached_cmp > 0:
+            cached_pc = safe_float(cached_quote.get("prev_close"))
+            if (now - cached_ts < effective_ttl) and cached_cmp is not None and cached_cmp > 0 and cached_pc and abs(cached_cmp - cached_pc) >= 1e-4:
                 results[clean_sym] = cached_quote
                 continue
 
-        # When market is closed or holiday, serve instantly from verified SSOT caches (unless force_refresh is requested)
+        # When market is closed or holiday, serve instantly from verified SSOT caches only if non-flattened and matching exchange
         if not force_refresh and not is_indian_market_open():
             base_s = clean_sym.replace(".NS", "").replace(".BO", "").replace("-SM", "").replace("-ST", "")
             with _CACHE_LOCK:
-                snap_entry = _UNIVERSE_SNAPSHOT.get(clean_sym) or _UNIVERSE_SNAPSHOT.get(base_s) or _UNIVERSE_SNAPSHOT.get(yf_ticker)
+                snap_entry = _UNIVERSE_SNAPSHOT.get(yf_ticker) if is_bse else (_UNIVERSE_SNAPSHOT.get(yf_ticker) or _UNIVERSE_SNAPSHOT.get(clean_sym) or _UNIVERSE_SNAPSHOT.get(base_s))
             if snap_entry and snap_entry.get("cmp") and float(snap_entry["cmp"]) > 0:
-                results[clean_sym] = snap_entry
-                continue
+                s_cmp = float(snap_entry["cmp"])
+                s_pc = safe_float(snap_entry.get("prev_close"))
+                if s_pc and abs(s_cmp - s_pc) >= 1e-4:
+                    results[clean_sym] = snap_entry
+                    continue
 
             atlas_map = _get_atlas_cache()
-            entry = atlas_map.get(clean_sym) or atlas_map.get(base_s) or atlas_map.get(yf_ticker)
+            entry = atlas_map.get(yf_ticker) if is_bse else (atlas_map.get(yf_ticker) or atlas_map.get(clean_sym) or atlas_map.get(base_s))
             if entry and entry.get("cmp") and float(entry["cmp"]) > 0:
                 cmp_val = float(entry["cmp"])
                 prev_val = float(entry.get("prev_close") or cmp_val)
                 day_pct = float(entry.get("day_pct") if entry.get("day_pct") is not None else entry.get("pct_change", 0.0))
                 if prev_val == cmp_val and abs(day_pct) > 0.01:
                     prev_val = round(cmp_val / (1.0 + day_pct / 100.0), 2)
+                if abs(cmp_val - prev_val) < 1e-4 and abs(day_pct) <= 0.01:
+                    # Flattened holiday/IPO entry: resolve from live network instead of showing fake 0.00%
+                    uncached.append((clean_sym, yf_ticker))
+                    continue
                 change_val = round(cmp_val - prev_val, 2)
                 chg_pct = round((change_val / prev_val) * 100, 2) if prev_val > 0 else day_pct
                 q_dict = {
