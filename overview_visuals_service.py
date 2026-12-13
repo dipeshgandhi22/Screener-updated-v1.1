@@ -928,7 +928,7 @@ def sync_eod_sector_movements(force: bool = False) -> Dict[str, Any]:
         datasets_30d.sort(key=lambda x: x["current_pct"], reverse=True)
 
         # 2. 1 Year (Daily closes sampled to ~52 points, preserving exact 1Y start & latest close)
-        df_1y = yf.download(symbols, period="1y", interval="1d", progress=False, auto_adjust=False, timeout=10)
+        df_1y = yf.download(symbols, period="1y", interval="1d", progress=False, auto_adjust=True, timeout=10)
         close_1y_raw = df_1y["Close"] if (not df_1y.empty and "Close" in df_1y) else df_1y
         close_1y_raw = close_1y_raw.dropna(how="all").ffill().bfill()
         if len(close_1y_raw) > 55:

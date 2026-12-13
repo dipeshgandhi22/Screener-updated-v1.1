@@ -65,7 +65,7 @@ async function legacyApiFetch(url, options) {
 const TerminalCache = (() => {
   const DB_NAME = 'IST_SnapshotCache_v1';
   const STORE_NAME = 'snapshots';
-  const SCHEMA_VERSION = 2;
+  const SCHEMA_VERSION = 5;
   let _dbPromise = null;
   const _inFlight = new Map();
 
@@ -232,7 +232,7 @@ const BackgroundPrefetch = (() => {
   };
 
   function getTasks() {
-    const universe = window.appState?.activeUniverse || state.activeUniverse || 'ALL_NSE_EQ';
+    const universe = window.appState?.activeUniverse || state.activeUniverse || 'ALL_NSE_PLUS_SME';
     const encUniv = encodeURIComponent(universe);
     return [
       {
@@ -284,7 +284,7 @@ const BackgroundPrefetch = (() => {
         },
       },
       {
-        key: `rsi:${universe}`,
+        key: `rsi_v4:${universe}`,
         url: `/api/rsi/summary?universe=${encUniv}`,
         hydrate: (d) => {
           if (d && !d.empty && d.summary && (d.stocks || []).length > 0 && !state.rsi.data) {
@@ -624,11 +624,13 @@ const brandLogoBtn = document.getElementById('brandLogoBtn');
 const tabNavOverview = document.getElementById('tabNavOverview');
 const tabNavPortfolio = document.getElementById('tabNavPortfolio');
 const tabNavWatchlist = document.getElementById('tabNavWatchlist');
+const tabNavResultAnalysis = document.getElementById('tabNavResultAnalysis');
 const tabNavCompare = document.getElementById('tabNavCompare');
 const tabNavResults = document.getElementById('tabNavResults');
 const tabNavFilings = document.getElementById('tabNavFilings');
 const tabNavDeals = document.getElementById('tabNavDeals');
 const tabNavIndices = document.getElementById('tabNavIndices');
+const tabNavSectorTracker = document.getElementById('tabNavSectorTracker');
 const tabNavBreadth = document.getElementById('tabNavBreadth');
 const tabNavScanners = document.getElementById('tabNavScanners');
 const tabNavAtlas = document.getElementById('tabNavAtlas');
@@ -657,11 +659,13 @@ const drawerNavRsi = document.getElementById('drawerNavRsi');
 const viewOverview = document.getElementById('viewOverview');
 const viewPortfolio = document.getElementById('viewPortfolio');
 const viewWatchlist = document.getElementById('viewWatchlist');
+const viewResultAnalysis = document.getElementById('viewResultAnalysis');
 const viewCompare = document.getElementById('viewCompare');
 const viewResults = document.getElementById('viewResults');
 const viewFilings = document.getElementById('viewFilings');
 const viewDeals = document.getElementById('viewDeals');
 const viewIndices = document.getElementById('viewIndices');
+const viewSectorTracker = document.getElementById('viewSectorTracker');
 const viewBreadth = document.getElementById('viewBreadth');
 const viewScanners = document.getElementById('viewScanners');
 const viewAtlasAnalytics = document.getElementById('viewAtlasAnalytics');
@@ -1367,10 +1371,9 @@ function initQuantTooltipSystem() {
       clearTimeout(window._quantTooltipHoverTimer);
     }
 
-    // 3-second intentional hover delay before triggering to eliminate clutter
     window._quantTooltipHoverTimer = setTimeout(() => {
       window.showQuantTooltip(key, trigger);
-    }, 3000);
+    }, 400);
   });
 
   document.addEventListener('mouseout', (e) => {
@@ -1383,6 +1386,24 @@ function initQuantTooltipSystem() {
     window.hideQuantTooltip();
   });
 
+  document.addEventListener('click', (e) => {
+    const guideBtn = e.target.closest('[data-tool-guide]');
+    if (!guideBtn) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const guideKey = guideBtn.getAttribute('data-tool-guide');
+    if (guideKey) window.openToolGuide(guideKey);
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      const modal = document.getElementById('toolGuideModal');
+      if (modal && !modal.classList.contains('hidden')) {
+        window.closeToolGuide();
+      }
+    }
+  });
+
   window.addEventListener('scroll', () => {
     if (window._quantTooltipHoverTimer) {
       clearTimeout(window._quantTooltipHoverTimer);
@@ -1392,6 +1413,272 @@ function initQuantTooltipSystem() {
   }, { passive: true });
 }
 window.initQuantTooltipSystem = initQuantTooltipSystem;
+
+window.TOOL_GUIDE_REGISTRY = {
+  overview: {
+    badge: 'Market Intelligence Hub',
+    title: 'Market Overview Dashboard',
+    extracts: 'Real-time benchmark index moves, cross-asset breadth snapshots, recent corporate filings, watchlist movers, and daily bulk/block deal activity across NSE & BSE.',
+    howToRead: [
+      'Start with the index & breadth pulse cards to judge whether the tape is Risk-On (broad advance) or narrow/defensive.',
+      'Check the filings and marquee deals strips to spot fresh catalysts inside companies you already track.'
+    ],
+    benefit: 'Gives a 30-second morning market situational awareness brief before drilling into sector trackers or stock setups.',
+    pairsWith: [{ view: 'breadth', label: 'Market Breadth' }, { view: 'scanners', label: 'Ready Scanners' }]
+  },
+  watchlist: {
+    badge: 'Personal Tracking',
+    title: 'Watchlists & Custom Watchlist Indexes',
+    extracts: 'Aggregates your saved watchlists into equal-weighted custom indexes with Stan Weinstein Stage, 1D/1M/1Y trajectory, harmonic valuation (P/E, P/B, EV/EBITDA), ROE/ROCE, and CWIP capex pipeline.',
+    howToRead: [
+      'Compare watchlists side-by-side in Overview mode to see which theme is leading in Stage 2 or offering better Rev/PAT growth.',
+      'Open "Index & Stage Analysis" to inspect constituent stage breakdown and median earnings growth for each watchlist.'
+    ],
+    benefit: 'Turns static ticker lists into living thematic mini-indexes so you stop buying lagging themes and focus capital on Stage 2 baskets.',
+    pairsWith: [{ view: 'resultAnalysis', label: 'Result Analysis' }, { view: 'sectorTracker', label: 'Custom Sector Tracker' }]
+  },
+  portfolio: {
+    badge: 'Capital Allocation',
+    title: 'Portfolios & Custom Portfolio Indexes',
+    extracts: 'Live holdings valuation, weighted CAGR/XIRR trajectory, portfolio Weinstein Stage health, ROE/ROCE quality ratios, CWIP capex exposure, and EMA breadth across your portfolios.',
+    howToRead: [
+      'Monitor Portfolio Stage & Breadth: if <40% of holdings remain above their 40W EMA, risk concentration is rising even if P&L still looks green.',
+      'Check Rev / PAT YoY alongside P/E to spot multiple-expansion gains that lack backing earnings growth.'
+    ],
+    benefit: 'Audits your live portfolio like an institutional fund index—helping trim Stage 3/4 laggards early and compound winners.',
+    pairsWith: [{ view: 'resultAnalysis', label: 'Result Analysis' }, { view: 'results', label: 'Quarterly Results' }]
+  },
+  resultAnalysis: {
+    badge: 'Earnings & Taxonomy Matrix',
+    title: 'Result Analysis',
+    extracts: 'Maps exchange-filed Quarterly Results (Rev YoY/QoQ, Op.Profit YoY/QoQ, PAT YoY/QoQ, OPM bps change, and Disclosure Study Score 0–100) onto your Custom Sector → Sub-Sector → Company hierarchy.',
+    howToRead: [
+      'Sort by PAT YoY or Study Score to uncover sub-sectors delivering broad-based operating leverage (OPM bps > +100 with double-digit Rev YoY).',
+      'Use Watchlist / Portfolio + Market Cap cross-filters to isolate earnings beats strictly within your investable universe.'
+    ],
+    benefit: 'Separates true sector-wide earnings cycles from one-off company spikes, showing where fundamental acceleration aligns with price leadership.',
+    pairsWith: [{ view: 'sectorTracker', label: 'Custom Sector Tracker' }, { view: 'pead', label: 'PEAD Drift' }]
+  },
+  results: {
+    badge: 'Primary Filings Feed',
+    title: 'Quarterly Results Disclosures',
+    extracts: 'Authentic company-by-company quarterly earnings filings with exact announcement dates, YoY/QoQ income statement lines, operating margins, and disclosure study tags.',
+    howToRead: [
+      'Use disclosure focus pills (Turnarounds, Margin Expansion, Op Leverage, P/E Contraction) to filter filings by fundamental catalyst.',
+      'Notice the Study Score (0–100): scores >= 75 indicate synchronized top-line, margin, and bottom-line acceleration.'
+    ],
+    benefit: 'Eliminates manual PDF scanning on earnings evenings by structuring raw exchange results into instant catalyst cohorts.',
+    pairsWith: [{ view: 'resultAnalysis', label: 'Result Analysis' }, { view: 'growthMatrix', label: 'Growth Matrix' }]
+  },
+  growthMatrix: {
+    badge: 'Visual Earnings Dispersion',
+    title: 'Earnings Growth Matrix',
+    extracts: 'Plots Revenue YoY % vs PAT YoY % across quarterly announcements in Symlog Bubble, 2×2 Leaders, and 6-Pillar Factor Matrix views.',
+    howToRead: [
+      'Upper-right quadrant houses true compounders (growing both sales and profit).',
+      'Watch companies where PAT YoY far exceeds Rev YoY alongside positive margin expansion — classic operating leverage inflection.'
+    ],
+    benefit: 'Spots earnings outliers visually in seconds and reveals whether market-cap size correlates with earnings delivery this quarter.',
+    pairsWith: [{ view: 'results', label: 'Quarterly Results' }, { view: 'pead', label: 'PEAD Drift' }]
+  },
+  pead: {
+    badge: 'Earnings Surprise Drift',
+    title: 'Post-Earnings Announcement Drift (PEAD)',
+    extracts: 'Measures Standardized Unexpected Earnings (SUE Deciles), Cumulative Abnormal Return (CAR vs Nifty 50), and Post-Earnings Announcement Volume ratio (PEAV) around result dates.',
+    howToRead: [
+      'Focus on top SUE deciles backed by PEAV >= 1.5x and positive post-result CAR — institutional accumulation often continues for 20–60 sessions.',
+      'Negative post-result CAR on heavy volume despite headline profit growth warns of priced-in expectations or weak guidance.'
+    ],
+    benefit: 'Captures institutional re-rating waves after strong earnings rather than buying randomly mid-quarter.',
+    pairsWith: [{ view: 'results', label: 'Quarterly Results' }, { view: 'scanners', label: 'Ready Scanners' }]
+  },
+  filings: {
+    badge: 'Exchange News & Catalysts',
+    title: 'Corporate Filings & Announcements',
+    extracts: 'Deduplicated real-time NSE & BSE announcements across Financial Results, Orders & Contracts, Capacity Expansion, M&A, Management Changes, and Credit Ratings.',
+    howToRead: [
+      'Toggle between Watchlist Filings (urgent portfolio alerts) and General Market Filings to catch order wins or capex approvals early.',
+      'Use category filters like "Orders & Contracts" paired with Stage 1/2 charts to spot early re-rating triggers.'
+    ],
+    benefit: 'Keeps fundamental event risk and upside catalysts in one clean chronological stream without duplicate exchange noise.',
+    pairsWith: [{ view: 'deals', label: 'Bulk & Block Deals' }, { view: 'stock', label: 'Stock Dossier' }]
+  },
+  deals: {
+    badge: 'Institutional Tape Flow',
+    title: 'Bulk & Block Deals Intelligence',
+    extracts: 'Exchange-verified NSE & BSE Bulk and Block deal transactions (>0.5% equity or ₹10 Cr+ block window), net buy/sell balances, and multi-year marquee investor archives.',
+    howToRead: [
+      'Repeated net buying from funds/super-investors inside Stage 1 bases or right after earnings often precedes sustained breakouts.',
+      'Be cautious when promoter/PE block exits occur into parabolic rallies or Stage 3 distribution.'
+    ],
+    benefit: 'Verifies whether large pools of institutional capital are entering or exiting the register.',
+    pairsWith: [{ view: 'scanners', label: 'Ready Scanners' }, { view: 'atlasAnalytics', label: 'Atlas Analytics' }]
+  },
+  indices: {
+    badge: 'Benchmark Matrix',
+    title: 'All Indices Tracker',
+    extracts: 'Live index levels, multi-period returns (1D, 5D, 1M, 6M, 1Y), index P/E multiples, 52W range position, and total market-cap across 22 major NSE & BSE benchmarks.',
+    howToRead: [
+      'Compare Nifty 50 vs Midcap/Smallcap and sectoral indices across 5D–1Y to spot where market leadership sits today.',
+      'Click any index row to open its full constituent valuation and breadth breakdown.'
+    ],
+    benefit: 'Establishes top-down benchmark context before drilling into custom sectors or single stocks.',
+    pairsWith: [{ view: 'sectorTracker', label: 'Custom Sector Tracker' }, { view: 'breadth', label: 'Market Breadth' }]
+  },
+  indexDetail: {
+    badge: 'Index Constituents',
+    title: 'Index Detail & Constituent Matrix',
+    extracts: 'Constituent-level prices, returns, market-cap weights, valuation multiples, and interactive index price history.',
+    howToRead: [
+      'Sort constituents by 1M/1Y return to check whether index gains are driven by 2–3 heavyweights or broad constituent participation.',
+      'Export constituent tables to CSV or jump directly into any stock chart.'
+    ],
+    benefit: 'Reveals internal leadership inside any official NSE/BSE index.',
+    pairsWith: [{ view: 'indices', label: 'All Indices' }, { view: 'sectorTracker', label: 'Custom Sector Tracker' }]
+  },
+  breadth: {
+    badge: 'Market Internals',
+    title: 'Market Breadth & Participation',
+    extracts: 'Market-wide % of stocks above 20/50/200 EMAs, Advance/Decline ratio, TRIN, net new 52W Highs vs Lows, FII/DII net cash flows, and regime classification.',
+    howToRead: [
+      '50% is the primary bull/bear breadth line: rising % > 50 EMA and positive Net 52W Highs support aggressive breakout sizing.',
+      'When indices hit highs while % > 20/50 EMA falls (<45%), narrow leadership warns of pullback risk.'
+    ],
+    benefit: 'Calibrates position sizing and risk exposure to actual market health rather than guessing from headline Nifty points.',
+    pairsWith: [{ view: 'sectorTracker', label: 'Sector Tracker & EMA Breadth' }, { view: 'scanners', label: 'Ready Scanners' }]
+  },
+  scanners: {
+    badge: 'Quantitative Screener Suite',
+    title: 'Ready Scanners (126 Models)',
+    extracts: 'Scans the entire listed NSE + SME universe (or Nifty 500 / Liquid > ₹1 Cr) across 9 pillars: Core Alpha Radar, Turning-Point Pivots (RSI/MACD divergences), Stan Weinstein Cycle Stages 1–4, Base Patterns (VCP, Flat, Cup), Delivery Spikes, Earnings Acceleration, and Risk Alerts.',
+    howToRead: [
+      'Use the 3 top insight cards & Weinstein Stage strip to jump straight into Divergence Pivots, VCP/Base setups, or fresh Stage 4 → Stage 1 & Stage 2 transitions.',
+      'Click "Combine" on 2–3 complementary models (e.g. VCP Coil + Earnings Turnaround + Delivery Surge) to intersect high-conviction AND setups in the overlay.'
+    ],
+    benefit: 'Replaces hours of manual chart flipping with instant multi-factor intersection across every listed equity.',
+    pairsWith: [{ view: 'sectorTracker', label: 'Custom Sector Tracker' }, { view: 'resultAnalysis', label: 'Result Analysis' }]
+  },
+  sectorTracker: {
+    badge: 'Custom Taxonomy Tracker',
+    title: 'Custom Sector Tracker',
+    extracts: 'Equal-weighted (or MCap-weighted) 10W, 20W, and 40W sector & sub-sector price performance, 4W/10W/20W/40W weekly EMA breadth, 52W High/Low rotation, constituent moving-average price levels, and authentic quarterly Sales/PAT YoY & QoQ, OPM %, ROE/ROCE, and guarded P/E & D/E medians.',
+    howToRead: [
+      'Use Performance & Results to align 10W/40W price returns with positive median Sales YoY, PAT YoY, and ROE/ROCE across custom sectors & sub-sectors.',
+      'Switch to EMA Breadth & 52W Rotation to spot sectors crossing above 40W EMA with positive 4W − 40W Early Momentum, then click any row to inspect Above/Below 40W MA stocks.'
+    ],
+    benefit: 'Unites technical trend participation, 10W/20W/40W MAs, and earnings & capital efficiency in one hierarchy.',
+    pairsWith: [{ view: 'resultAnalysis', label: 'Result Analysis' }, { view: 'scanners', label: 'Ready Scanners' }]
+  },
+  sectorEmaBreadth: {
+    badge: 'Weekly Trend Participation',
+    title: 'Sector 40W EMA Breadth',
+    extracts: 'Canonical NSE sector participation ranked by % of constituents trading above 4W, 10W, 20W, and 40W EMAs, plus Early Momentum spread (4W minus 40W) and 52-week breadth history.',
+    howToRead: [
+      'Sectors rising from <30% toward 50%+ above 40W EMA with positive (4W − 40W) spread signal fresh early-cycle rotation.',
+      'Click any sector bar to filter constituents strictly Above or Below their 40W EMA.'
+    ],
+    benefit: 'Pinpoints early sector rotation before broad financial headlines notice the trend.',
+    pairsWith: [{ view: 'sectorTracker', label: 'Custom Sector Tracker' }, { view: 'breadth', label: 'Market Breadth' }]
+  },
+  atlasAnalytics: {
+    badge: 'Institutional & Multi-Factor Terminal',
+    title: 'Atlas Analytics',
+    extracts: 'Broad market EMA KPIs, Consensus Radar leaders, 40W Accumulation Zone stocks, 3-quarter Promoter/FII/DII ownership shifts, and Float Absorption screens.',
+    howToRead: [
+      'Click any top Macro Breadth KPI card (e.g. 40W Accumulation Zone: 0% to 8% above 40W EMA) to filter the workstation immediately.',
+      'Use Ready Scanners for Stan Weinstein Stage 1–4 cycle & breakout scans, and Sector Tracker for custom sector EMA breadth.'
+    ],
+    benefit: 'Unites medium-term accumulation zones with verifiable 3-quarter institutional sponsorship.',
+    pairsWith: [{ view: 'scanners', label: 'Ready Scanners' }, { view: 'sectorTracker', label: 'Sector Tracker' }, { view: 'deals', label: 'Bulk & Block Deals' }]
+  },
+  rsi: {
+    badge: 'Momentum Velocity Radar',
+    title: 'RSI Strength & Relative Momentum Radar',
+    extracts: 'Welles Wilder Daily & Weekly RSI(14) paired with relative strength vs Nifty 50 across NSE equities to highlight power leaders and oversold pullbacks.',
+    howToRead: [
+      'Weekly RSI >= 60 with Daily RSI resetting into 40–55 marks high-probability pullback reload zones in active uptrends.',
+      'Daily RSI > 75 warns of short-term extension; avoid chasing stretched entries far above short EMAs.'
+    ],
+    benefit: 'Improves entry timing on strong stocks by buying pullbacks inside higher-timeframe strength.',
+    pairsWith: [{ view: 'scanners', label: 'Ready Scanners' }, { view: 'stock', label: 'Stock Dossier' }]
+  },
+  convergence: {
+    badge: '4-Pillar Synthesis',
+    title: 'Idea Convergence Screener',
+    extracts: 'Scores listed stocks out of 100 across four equal 25% pillars: Sector Momentum, Price & Delivery Volume, Smart Money Deals, and Valuation Guardrails.',
+    howToRead: [
+      'Use the Min Score slider (>=65) and sector heatmap together to focus on ideas where all four independent pillars reinforce each other.',
+      'Expand or inspect any row’s pillar breakdown to spot whether strength comes from fundamentals, deals, or sector tailwinds.'
+    ],
+    benefit: 'Prevents single-indicator bias by requiring alignment across sector, tape, flows, and valuation.',
+    pairsWith: [{ view: 'scanners', label: 'Ready Scanners' }, { view: 'resultAnalysis', label: 'Result Analysis' }]
+  },
+  stock: {
+    badge: 'Complete Equity Dossier',
+    title: 'Stock Technical & Fundamental Terminal',
+    extracts: 'Bonus/split-adjusted interactive charts with EMAs/volume/delivery, Stan Weinstein Stage, full quarterly & annual financial statements, ratios, shareholding trends, peers, and exchange filings.',
+    howToRead: [
+      'Verify price structure first (Stage 2 above rising 30W/40W MA, tight volatility), then confirm quarterly Sales/PAT momentum and promoter/institutional trend.',
+      'Cross-check corporate announcements and bulk deals before committing capital.'
+    ],
+    benefit: 'Zero-tab-switching institutional due diligence workspace for final trade or investment sign-off.',
+    pairsWith: [{ view: 'sectorTracker', label: 'Custom Sector Tracker' }, { view: 'results', label: 'Quarterly Results' }]
+  }
+};
+
+window.openToolGuide = function (key) {
+  const modal = document.getElementById('toolGuideModal');
+  const badgeEl = document.getElementById('toolGuideBadge');
+  const titleEl = document.getElementById('toolGuideTitle');
+  const bodyEl = document.getElementById('toolGuideBody');
+  const info = window.TOOL_GUIDE_REGISTRY?.[key];
+  if (!modal || !info) return;
+
+  const escH = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  if (badgeEl) badgeEl.textContent = info.badge || 'Tool Guide';
+  if (titleEl) titleEl.textContent = info.title || 'Reader Guide';
+
+  const howList = (info.howToRead || []).map(item => `
+    <li class="flex items-start gap-2">
+      <span class="w-1.5 h-1.5 rounded-full bg-blue-500 mt-1.5 shrink-0"></span>
+      <span>${escH(item)}</span>
+    </li>`).join('');
+
+  const pairsHtml = (info.pairsWith || []).length
+    ? `<div class="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2">
+        <span class="text-[11px] font-semibold text-slate-400">Pairs well with:</span>
+        ${info.pairsWith.map(p => `
+          <button type="button" onclick="closeToolGuide(); if(typeof switchView==='function') switchView('${escH(p.view)}')"
+            class="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/60 text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer">
+            ${escH(p.label)} →
+          </button>`).join('')}
+      </div>`
+    : '';
+
+  if (bodyEl) {
+    bodyEl.innerHTML = `
+      <div class="rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800 p-3.5 space-y-1">
+        <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">What It Extracts</div>
+        <p class="text-slate-700 dark:text-slate-200">${escH(info.extracts)}</p>
+      </div>
+      <div class="space-y-1.5">
+        <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">How To Read The Signals</div>
+        <ul class="space-y-1.5 text-slate-700 dark:text-slate-200">${howList}</ul>
+      </div>
+      <div class="rounded-xl bg-emerald-50/60 dark:bg-emerald-950/25 border border-emerald-200/70 dark:border-emerald-900/50 p-3.5 space-y-1">
+        <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">How Investors &amp; Traders Benefit</div>
+        <p class="text-slate-800 dark:text-slate-200">${escH(info.benefit)}</p>
+      </div>
+      ${pairsHtml}`;
+  }
+
+  modal.classList.remove('hidden');
+  if (typeof refreshLucideIcons === 'function') refreshLucideIcons();
+};
+
+window.closeToolGuide = function () {
+  document.getElementById('toolGuideModal')?.classList.add('hidden');
+};
 
 // ==========================================
 // Initialization
@@ -1612,6 +1899,18 @@ function initDrawerNavigation() {
   drawerNavScanners?.addEventListener('click', () => {
     closeDrawer();
     switchView('scanners');
+  });
+
+  const drawerNavResultAnalysis = document.getElementById('drawerNavResultAnalysis');
+  drawerNavResultAnalysis?.addEventListener('click', () => {
+    closeDrawer();
+    switchView('resultAnalysis');
+  });
+
+  const drawerNavSectorTracker = document.getElementById('drawerNavSectorTracker');
+  drawerNavSectorTracker?.addEventListener('click', () => {
+    closeDrawer();
+    switchView('sectorTracker');
   });
 
   const drawerNavPortfolio = document.getElementById('drawerNavPortfolio');
@@ -1908,12 +2207,14 @@ function getRouteLabel(viewName, param) {
     return curWl ? curWl.name : 'Watchlists';
   }
   if (viewName === 'compare') return 'Watchlists Comparison';
+  if (viewName === 'resultAnalysis') return 'Result Analysis';
   if (viewName === 'results') return 'Quarterly Results';
   if (viewName === 'filings') return 'Corporate Announcements';
   if (viewName === 'deals') return 'Bulk & Block Deals';
   if (viewName === 'indices') return 'All Indices';
+  if (viewName === 'sectorTracker') return 'Sector Tracker';
   if (viewName === 'breadth') return 'Market Breadth';
-  if (viewName === 'scanners') return 'Curated Scanners';
+  if (viewName === 'scanners') return 'Ready Scanners';
   if (viewName === 'atlas') return 'Atlas Analytics';
   if (viewName === 'rsi') return 'RSI Strength Radar';
   if (viewName === 'indexDetail') {
@@ -2123,8 +2424,10 @@ function switchView(viewName, stockSymbol = null, isBack = false) {
     'breadth': 'intelligence',
     'rsi': 'intelligence',
     'indices': 'intelligence',
+    'sectorTracker': 'intelligence',
     'indexDetail': 'intelligence',
     'watchlist': 'screener',
+    'resultAnalysis': 'screener',
     'compare': 'screener',
     'results': 'screener',
     'growthMatrix': 'screener',
@@ -2143,7 +2446,7 @@ function switchView(viewName, stockSymbol = null, isBack = false) {
 
   // Toggle navigation tabs styling
   const tabNavConvergence = document.getElementById('tabNavConvergence');
-  const navBtns = [tabNavOverview, tabNavPortfolio, tabNavWatchlist, tabNavCompare, tabNavResults, tabNavGrowthMatrix, tabNavPead, tabNavConvergence, tabNavFilings, tabNavDeals, tabNavIndices, tabNavBreadth, tabNavScanners, tabNavAtlas, tabNavSectorEmaBreadth, tabNavRsi, tabNavStock];
+  const navBtns = [tabNavOverview, tabNavPortfolio, tabNavWatchlist, tabNavResultAnalysis, tabNavCompare, tabNavResults, tabNavGrowthMatrix, tabNavPead, tabNavConvergence, tabNavFilings, tabNavDeals, tabNavIndices, tabNavSectorTracker, tabNavBreadth, tabNavScanners, tabNavAtlas, tabNavSectorEmaBreadth, tabNavRsi, tabNavStock];
   const mBtns = [mTabOverview, mTabPortfolio, mTabWatchlist, mTabCompare, mTabResults, mTabFilings, mTabDeals, mTabIndices, mTabBreadth, mTabScanners, mTabAtlas, mTabRsi, mTabStock];
 
   navBtns.forEach(btn => btn?.classList.remove('active'));
@@ -2153,12 +2456,22 @@ function switchView(viewName, stockSymbol = null, isBack = false) {
     }
   });
 
+  // Ensure overlays do not linger or trap body scroll across view switches
+  if (viewName !== 'scanners') {
+    document.getElementById('readyScannersDetailWrap')?.classList.add('hidden');
+  }
+  if (viewName !== 'sectorTracker') {
+    document.getElementById('sectorTrackerOverlay')?.classList.add('hidden');
+  }
+  document.body.style.overflow = '';
+
   // Always hide modular view mount before activating target view
   document.getElementById('modularViewMount')?.classList.add('hidden');
 
   viewOverview?.classList.add('hidden');
   viewPortfolio?.classList.add('hidden');
   viewWatchlist?.classList.add('hidden');
+  viewResultAnalysis?.classList.add('hidden');
   viewCompare?.classList.add('hidden');
   viewResults?.classList.add('hidden');
   viewGrowthMatrix?.classList.add('hidden');
@@ -2166,6 +2479,7 @@ function switchView(viewName, stockSymbol = null, isBack = false) {
   viewFilings?.classList.add('hidden');
   viewDeals?.classList.add('hidden');
   viewIndices?.classList.add('hidden');
+  viewSectorTracker?.classList.add('hidden');
   viewBreadth?.classList.add('hidden');
   viewScanners?.classList.add('hidden');
   viewAtlasAnalytics?.classList.add('hidden');
@@ -2241,11 +2555,20 @@ function switchView(viewName, stockSymbol = null, isBack = false) {
       window.setWatchlistSubTab('compare');
     }
     return;
+  } else if (viewName === 'resultAnalysis') {
+    tabNavResultAnalysis?.classList.add('active');
+    viewResultAnalysis?.classList.remove('hidden');
+    window.location.hash = 'resultAnalysis';
+    if (typeof window.refreshEarningsCoverageBanner === 'function') window.refreshEarningsCoverageBanner();
+    if (typeof window.loadResultAnalysisView === 'function') {
+      window.loadResultAnalysisView(false);
+    }
   } else if (viewName === 'results') {
     tabNavResults?.classList.add('active');
     if (mTabResults) mTabResults.className = 'px-2 py-1 text-xs font-semibold rounded-lg bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300';
     viewResults?.classList.remove('hidden');
     window.location.hash = 'results';
+    if (typeof window.refreshEarningsCoverageBanner === 'function') window.refreshEarningsCoverageBanner();
     loadQuarterlyResultsView(false);
   } else if (viewName === 'growthMatrix') {
     tabNavGrowthMatrix?.classList.add('active');
@@ -2253,6 +2576,10 @@ function switchView(viewName, stockSymbol = null, isBack = false) {
     window.location.hash = 'growthMatrix';
     state.activeView = 'growthMatrix';
     state.results.chartsVisible = true;
+    if (typeof window.refreshEarningsCoverageBanner === 'function') window.refreshEarningsCoverageBanner();
+    if (window.CustomAnalytics && typeof window.CustomAnalytics.mountGrowthMatrixCrossFilters === 'function') {
+      window.CustomAnalytics.mountGrowthMatrixCrossFilters();
+    }
     const triggerGrowthCharts = () => {
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
@@ -2270,6 +2597,10 @@ function switchView(viewName, stockSymbol = null, isBack = false) {
     tabNavPead?.classList.add('active');
     viewPead?.classList.remove('hidden');
     window.location.hash = 'pead';
+    if (typeof window.refreshEarningsCoverageBanner === 'function') window.refreshEarningsCoverageBanner();
+    if (window.CustomAnalytics && typeof window.CustomAnalytics.mountPeadCrossFilters === 'function') {
+      window.CustomAnalytics.mountPeadCrossFilters();
+    }
     const triggerPead = () => {
       requestAnimationFrame(() => {
         const sec = document.getElementById('resultsPeadSection');
@@ -2284,16 +2615,13 @@ function switchView(viewName, stockSymbol = null, isBack = false) {
       triggerPead();
     }
   } else if (viewName === 'sectorEmaBreadth') {
-    tabNavSectorEmaBreadth?.classList.add('active');
-    viewSectorEmaBreadth?.classList.remove('hidden');
-    window.location.hash = 'sectorEmaBreadth';
-    loadAtlasAnalyticsView(false);
-    requestAnimationFrame(() => {
-      const mode = state.atlas?.sectorViewMode || 'ranking';
-      if (typeof window.setAtlasSectorViewMode === 'function') {
-        window.setAtlasSectorViewMode(mode);
+    switchView('sectorTracker', stockSymbol, isBack);
+    setTimeout(() => {
+      if (typeof window.setSectorTrackerSectionMode === 'function') {
+        window.setSectorTrackerSectionMode('ema_breadth');
       }
-    });
+    }, 20);
+    return;
   } else if (viewName === 'filings') {
     tabNavFilings?.classList.add('active');
     if (mTabFilings) mTabFilings.className = 'px-2 py-1 text-xs font-semibold rounded-lg bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300';
@@ -2312,6 +2640,13 @@ function switchView(viewName, stockSymbol = null, isBack = false) {
     viewIndices?.classList.remove('hidden');
     window.location.hash = 'indices';
     loadIndicesTrackerView(false);
+  } else if (viewName === 'sectorTracker') {
+    tabNavSectorTracker?.classList.add('active');
+    viewSectorTracker?.classList.remove('hidden');
+    window.location.hash = 'sectorTracker';
+    if (typeof window.loadSectorTrackerView === 'function') {
+      window.loadSectorTrackerView(false);
+    }
   } else if (viewName === 'breadth') {
     tabNavBreadth?.classList.add('active');
     if (mTabBreadth) mTabBreadth.className = 'px-2 py-1 text-xs font-semibold rounded-lg bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300';
@@ -2319,11 +2654,12 @@ function switchView(viewName, stockSymbol = null, isBack = false) {
     window.location.hash = 'breadth';
     loadMarketBreadthView(false);
   } else if (viewName === 'scanners') {
-    // Curated Strategy Scanners merged into Consensus Radar (Atlas)
-    viewName = 'atlas';
-    if (state.atlas) state.atlas.activeSubTab = 'investor_focus';
-  }
-  if (viewName === 'atlas') {
+    tabNavScanners?.classList.add('active');
+    if (mTabScanners) mTabScanners.className = 'px-2 py-1 text-xs font-semibold rounded-lg bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300';
+    viewScanners?.classList.remove('hidden');
+    window.location.hash = 'scanners';
+    loadScannersView(false);
+  } else if (viewName === 'atlas') {
     tabNavAtlas?.classList.add('active');
     if (mTabAtlas) mTabAtlas.className = 'px-2 py-1 text-xs font-semibold rounded-lg bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300';
     viewAtlasAnalytics?.classList.remove('hidden');
@@ -2384,9 +2720,9 @@ function switchView(viewName, stockSymbol = null, isBack = false) {
 window.switchView = switchView;
 
 function initViewRouting() {
-  // Delegated fallback for all navigation tabs across the app
+  // Single authoritative click handler for all .nav-tab-btn tabs (each carries data-view)
   document.querySelectorAll('.nav-tab-btn').forEach(btn => {
-    btn.addEventListener('click', (e) => {
+    btn.addEventListener('click', () => {
       const v = btn.dataset.view;
       if (v) switchView(v);
     });
@@ -2398,22 +2734,31 @@ function initViewRouting() {
     switchView(home);
   });
 
-  tabNavOverview?.addEventListener('click', () => switchView('overview'));
-  tabNavPortfolio?.addEventListener('click', () => switchView('portfolio'));
-  tabNavWatchlist?.addEventListener('click', () => switchView('watchlist'));
-  tabNavCompare?.addEventListener('click', () => switchView('compare'));
-  tabNavResults?.addEventListener('click', () => switchView('results'));
-  tabNavGrowthMatrix?.addEventListener('click', () => switchView('growthMatrix'));
-  tabNavPead?.addEventListener('click', () => switchView('pead'));
-  tabNavFilings?.addEventListener('click', () => switchView('filings'));
-  tabNavDeals?.addEventListener('click', () => switchView('deals'));
-  tabNavIndices?.addEventListener('click', () => switchView('indices'));
-  tabNavBreadth?.addEventListener('click', () => switchView('breadth'));
-  tabNavScanners?.addEventListener('click', () => switchView('scanners'));
-  tabNavAtlas?.addEventListener('click', () => switchView('atlas'));
-  tabNavSectorEmaBreadth?.addEventListener('click', () => switchView('sectorEmaBreadth'));
-  tabNavRsi?.addEventListener('click', () => switchView('rsi'));
-  tabNavStock?.addEventListener('click', () => switchView('stock'));
+  // Fallback binding only for any legacy nav button without data-view
+  [
+    [tabNavOverview, 'overview'],
+    [tabNavPortfolio, 'portfolio'],
+    [tabNavWatchlist, 'watchlist'],
+    [tabNavResultAnalysis, 'resultAnalysis'],
+    [tabNavCompare, 'compare'],
+    [tabNavResults, 'results'],
+    [tabNavGrowthMatrix, 'growthMatrix'],
+    [tabNavPead, 'pead'],
+    [tabNavFilings, 'filings'],
+    [tabNavDeals, 'deals'],
+    [tabNavIndices, 'indices'],
+    [tabNavSectorTracker, 'sectorTracker'],
+    [tabNavBreadth, 'breadth'],
+    [tabNavScanners, 'scanners'],
+    [tabNavAtlas, 'atlas'],
+    [tabNavSectorEmaBreadth, 'sectorEmaBreadth'],
+    [tabNavRsi, 'rsi'],
+    [tabNavStock, 'stock'],
+  ].forEach(([el, viewName]) => {
+    if (el && !el.dataset?.view) {
+      el.addEventListener('click', () => switchView(viewName));
+    }
+  });
 
   mTabOverview?.addEventListener('click', () => switchView('overview'));
   mTabPortfolio?.addEventListener('click', () => switchView('portfolio'));
@@ -2478,11 +2823,13 @@ function initViewRouting() {
   // Initial Route Check: Default to user preference or Overview Dashboard
   const defaultSavedView = localStorage.getItem('screener_default_view') || 'overview';
   const rawHash = window.location.hash.replace('#', '').trim();
-  const validSystemViews = ['overview', 'portfolio', 'watchlist', 'compare', 'comparison', 'results', 'growthMatrix', 'pead', 'convergence', 'systemHealth', 'filings', 'deals', 'indices', 'breadth', 'scanners', 'atlas', 'sectorEmaBreadth', 'rsi'];
+  const validSystemViews = ['overview', 'portfolio', 'watchlist', 'resultAnalysis', 'compare', 'comparison', 'results', 'growthMatrix', 'pead', 'convergence', 'systemHealth', 'filings', 'deals', 'indices', 'sectorTracker', 'breadth', 'scanners', 'atlas', 'sectorEmaBreadth', 'rsi'];
   if (rawHash === 'overview') {
     switchView('overview');
   } else if (rawHash === 'portfolio') {
     switchView('portfolio');
+  } else if (rawHash === 'resultAnalysis') {
+    switchView('resultAnalysis');
   } else if (rawHash === 'compare' || rawHash === 'comparison') {
     switchView('compare');
   } else if (rawHash === 'results') {
@@ -2501,6 +2848,8 @@ function initViewRouting() {
     switchView('deals');
   } else if (rawHash === 'indices') {
     switchView('indices');
+  } else if (rawHash === 'sectorTracker') {
+    switchView('sectorTracker');
   } else if (rawHash === 'breadth') {
     switchView('breadth');
   } else if (rawHash === 'scanners') {
@@ -2534,6 +2883,8 @@ function initViewRouting() {
       if (state.activeView !== 'overview') switchView('overview');
     } else if (h === 'portfolio') {
       if (state.activeView !== 'portfolio') switchView('portfolio');
+    } else if (h === 'resultAnalysis') {
+      if (state.activeView !== 'resultAnalysis') switchView('resultAnalysis');
     } else if (h === 'compare' || h === 'comparison') {
       if (state.activeView !== 'compare') switchView('compare');
     } else if (h === 'results') {
@@ -2552,6 +2903,8 @@ function initViewRouting() {
       if (state.activeView !== 'deals') switchView('deals');
     } else if (h === 'indices') {
       if (state.activeView !== 'indices') switchView('indices');
+    } else if (h === 'sectorTracker') {
+      if (state.activeView !== 'sectorTracker') switchView('sectorTracker');
     } else if (h === 'breadth') {
       if (state.activeView !== 'breadth') switchView('breadth');
     } else if (h === 'scanners') {
@@ -4603,11 +4956,18 @@ function renderPortfolioComparisonTable(lists) {
           <span class="text-emerald-600 dark:text-emerald-400">${adv}</span> / <span class="text-rose-600 dark:text-rose-400">${dec}</span>
         </td>
         <td class="py-2.5 px-3 text-center font-sans" onclick="event.stopPropagation()">
-          <button type="button" onclick="${openAction}"
-            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold ${isCurrentActive ? 'bg-blue-600 text-white' : 'bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 dark:bg-slate-800 dark:hover:bg-blue-950/60 dark:text-slate-200 dark:hover:text-blue-300'} transition-colors cursor-pointer whitespace-nowrap">
-            <span>Open</span>
-            <i data-lucide="arrow-right" class="w-3 h-3"></i>
-          </button>
+          <div class="inline-flex items-center gap-1.5">
+            <button type="button" onclick="window.CustomAnalytics?.openResultAnalysisForList('portfolio', '${item.id}')"
+              class="px-2 py-1 rounded-lg text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 transition-colors cursor-pointer whitespace-nowrap"
+              title="Analyze Quarterly Results for this Portfolio">
+              Results
+            </button>
+            <button type="button" onclick="${openAction}"
+              class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold ${isCurrentActive ? 'bg-blue-600 text-white' : 'bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 dark:bg-slate-800 dark:hover:bg-blue-950/60 dark:text-slate-200 dark:hover:text-blue-300'} transition-colors cursor-pointer whitespace-nowrap">
+              <span>Open</span>
+              <i data-lucide="arrow-right" class="w-3 h-3"></i>
+            </button>
+          </div>
         </td>
       </tr>
     `;
@@ -7262,6 +7622,85 @@ function renderStockOverview(data) {
       console.warn('Sparkline rendering error:', err);
     }
   }
+
+  renderStockCrossToolContext(data);
+}
+
+function renderStockCrossToolContext(data) {
+  const host = document.getElementById('stockCrossToolStrip');
+  if (!host) return;
+  if (!data) {
+    host.classList.add('hidden');
+    host.innerHTML = '';
+    return;
+  }
+  const p = data.profile || {};
+  const cs = data.custom_sector || p.custom_sector || '';
+  const css = data.custom_subsector || p.custom_subsector || '';
+  const ma = data.ma_levels || {};
+  const sc = data.scanner_context || {};
+
+  const parts = [];
+  if (cs && cs !== 'Unclassified') {
+    const safeCs = escapeHtml(cs);
+    const safeCss = css && css !== cs ? ` · ${escapeHtml(css)}` : '';
+    parts.push(`
+      <div class="flex items-center gap-1.5">
+        <span class="text-slate-400 font-semibold">Custom Sector:</span>
+        <button type="button" onclick="switchView('sectorTracker')" class="font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer">${safeCs}${safeCss}</button>
+      </div>
+    `);
+  }
+
+  if (sc.weinstein_stage) {
+    const stColor = Number(sc.weinstein_stage) === 2
+      ? 'text-emerald-600 dark:text-emerald-400'
+      : (Number(sc.weinstein_stage) === 4 ? 'text-rose-600 dark:text-rose-400' : 'text-amber-600 dark:text-amber-400');
+    const rsTxt = sc.rs_rank !== null && sc.rs_rank !== undefined ? ` · RS ${Math.round(Number(sc.rs_rank))}` : '';
+    parts.push(`
+      <div class="flex items-center gap-1.5 font-mono tabular-nums">
+        <span class="text-slate-400 font-sans font-semibold">Stage:</span>
+        <span class="font-bold ${stColor}">Stage ${sc.weinstein_stage}${rsTxt}</span>
+      </div>
+    `);
+  }
+
+  const maItems = [
+    { lbl: '10W', val: ma.ma_10w, d: ma.dist_10w_pct },
+    { lbl: '20W', val: ma.ma_20w, d: ma.dist_20w_pct },
+    { lbl: '40W', val: ma.ma_40w, d: ma.dist_40w_pct },
+  ].filter(x => x.val !== null && x.val !== undefined);
+  if (maItems.length > 0) {
+    const maHtml = maItems.map(m => {
+      const cls = Number(m.d || 0) >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400';
+      const dStr = m.d !== null && m.d !== undefined ? ` (<span class="${cls}">${m.d >= 0 ? '+' : ''}${Number(m.d).toFixed(1)}%</span>)` : '';
+      return `<span><span class="text-slate-400">${m.lbl}:</span> <strong class="text-slate-800 dark:text-slate-200">₹${Number(m.val).toLocaleString('en-IN')}</strong>${dStr}</span>`;
+    }).join('<span class="text-slate-300 dark:text-slate-700 mx-1.5">·</span>');
+    parts.push(`<div class="font-mono tabular-nums flex flex-wrap items-center">${maHtml}</div>`);
+  }
+
+  const scans = Array.isArray(sc.active_scans) ? sc.active_scans.slice(0, 4) : [];
+  let scansBlock = '';
+  if (scans.length > 0) {
+    const scanLinks = scans.map(item => {
+      const sid = String(item.id || '').replace(/'/g, "\\'");
+      return `<button type="button" onclick="switchView('scanners'); setTimeout(()=>window.selectReadyScan?.('${sid}'),80)" class="text-blue-600 dark:text-blue-400 hover:underline font-semibold cursor-pointer">${escapeHtml(item.name || item.id)}</button>`;
+    }).join('<span class="text-slate-300 dark:text-slate-700 mx-1">·</span>');
+    const extra = Number(sc.active_scans_total || 0) > scans.length ? ` <span class="text-slate-400 font-mono">+${Number(sc.active_scans_total) - scans.length}</span>` : '';
+    scansBlock = `<div class="flex flex-wrap items-center gap-1"><span class="text-slate-400 font-semibold mr-1">Active Scans:</span>${scanLinks}${extra}</div>`;
+  }
+
+  if (parts.length === 0 && !scansBlock) {
+    host.classList.add('hidden');
+    host.innerHTML = '';
+    return;
+  }
+
+  host.innerHTML = `
+    <div class="flex flex-wrap items-center gap-x-5 gap-y-1.5">${parts.join('')}</div>
+    ${scansBlock}
+  `;
+  host.classList.remove('hidden');
 }
 
 function renderKeyRatios(data) {
@@ -11490,11 +11929,18 @@ function renderWatchlistComparisonTable(lists) {
               <span class="text-emerald-600 dark:text-emerald-400">${adv}</span> / <span class="text-rose-600 dark:text-rose-400">${dec}</span>
             </td>
             <td class="py-2.5 px-3 text-center font-sans" onclick="event.stopPropagation()">
-              <button type="button" onclick="${openAction}"
-                class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold ${isCurrentActive ? 'bg-blue-600 text-white' : 'bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 dark:bg-slate-800 dark:hover:bg-blue-950/60 dark:text-slate-200 dark:hover:text-blue-300'} transition-colors cursor-pointer whitespace-nowrap">
-                <span>Open</span>
-                <i data-lucide="arrow-right" class="w-3 h-3"></i>
-              </button>
+              <div class="inline-flex items-center gap-1.5">
+                <button type="button" onclick="window.CustomAnalytics?.openResultAnalysisForList('watchlist', '${item.id}')"
+                  class="px-2 py-1 rounded-lg text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 transition-colors cursor-pointer whitespace-nowrap"
+                  title="Analyze Quarterly Results for this Watchlist">
+                  Results
+                </button>
+                <button type="button" onclick="${openAction}"
+                  class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold ${isCurrentActive ? 'bg-blue-600 text-white' : 'bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 dark:bg-slate-800 dark:hover:bg-blue-950/60 dark:text-slate-200 dark:hover:text-blue-300'} transition-colors cursor-pointer whitespace-nowrap">
+                  <span>Open</span>
+                  <i data-lucide="arrow-right" class="w-3 h-3"></i>
+                </button>
+              </div>
             </td>
           </tr>
         `;
@@ -11862,6 +12308,7 @@ function renderAllOverviewWidgets(data) {
 
   _safeRender('benchmarks', () => renderOverviewBenchmarks(data.benchmarks));
   _safeRender('marketPulse', () => renderOverviewMarketPulse(data));
+  _safeRender('terminalPulse', () => renderOverviewTerminalPulse(data));
   _safeRender('breadth', () => renderOverviewBreadth(data.marketBreadth));
   if (data.sector30dHistory) {
     _safeRender('sector30d', () => renderOverviewSector30dChart(data.sector30dHistory));
@@ -11939,6 +12386,109 @@ function renderOverviewMarketPulse(data) {
     const known = flows.total_net_cr !== null && flows.total_net_cr !== undefined;
     const isPos = Number(flows.total_net_cr) >= 0;
     netEl.className = `px-2 py-0.2 rounded-full text-[9px] font-black ${!known ? 'bg-slate-800 text-slate-400 border border-slate-700' : isPos ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-rose-500/20 text-rose-300 border border-rose-500/30'}`;
+  }
+}
+
+function renderOverviewTerminalPulse(data) {
+  const tp = data?.terminalPulse || {};
+  const scEl = document.getElementById('ovPulseScanners');
+  const secEl = document.getElementById('ovPulseSectors');
+  const wlEl = document.getElementById('ovPulseWatchlistResults');
+  const covEl = document.getElementById('ovPulseCoverageNote');
+
+  if (covEl && tp.resultsCoverage && tp.resultsCoverage.total_reported) {
+    const c = tp.resultsCoverage;
+    covEl.textContent = `${Number(c.total_reported).toLocaleString('en-IN')} / ${Number(c.total_nse_tracked).toLocaleString('en-IN')} NSE Reported · ${tp.watchlistResultsCount || 0} in watchlists`;
+  }
+
+  if (scEl) {
+    const hi = tp.scannerHighlights || {};
+    const items = Array.isArray(hi.items) ? hi.items : [];
+    if (!hi.available || items.length === 0) {
+      scEl.innerHTML = `
+        <div class="py-3 text-slate-500 dark:text-slate-400">
+          Open Ready Scanners once to populate Stage 2 &amp; breakout highlights.
+          <button type="button" onclick="switchView('scanners')" class="ml-1 font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer">Launch Scanners &rarr;</button>
+        </div>
+      `;
+    } else {
+      scEl.innerHTML = items.map(it => {
+        const sid = String(it.scan_id || '').replace(/'/g, "\\'");
+        const topSyms = (it.top_symbols || []).slice(0, 3).join(', ');
+        return `
+          <div onclick="switchView('scanners'); setTimeout(()=>window.selectReadyScan?.('${sid}'),80)"
+            class="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 hover:bg-blue-50/60 dark:hover:bg-slate-800 cursor-pointer transition-colors">
+            <div class="min-w-0">
+              <div class="font-semibold text-slate-800 dark:text-slate-200 truncate">${escapeHtml(it.label || it.scan_id)}</div>
+              ${topSyms ? `<div class="text-[10px] font-mono text-slate-500 dark:text-slate-400 truncate">${escapeHtml(topSyms)}</div>` : ''}
+            </div>
+            <span class="font-mono tabular-nums font-bold text-slate-900 dark:text-white shrink-0">${Number(it.count || 0).toLocaleString('en-IN')}</span>
+          </div>
+        `;
+      }).join('');
+    }
+  }
+
+  if (secEl) {
+    const cs = tp.topCustomSectors || {};
+    const list = Array.isArray(cs.top_momentum) && cs.top_momentum.length > 0 ? cs.top_momentum : (cs.top_earnings || []);
+    if (!cs.available || list.length === 0) {
+      secEl.innerHTML = `
+        <div class="py-3 text-slate-500 dark:text-slate-400">
+          Compute Custom Sector Tracker once to rank 10W &amp; earnings leaders.
+          <button type="button" onclick="switchView('sectorTracker')" class="ml-1 font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer">Open Tracker &rarr;</button>
+        </div>
+      `;
+    } else {
+      secEl.innerHTML = list.slice(0, 4).map(sec => {
+        const r10 = sec.ret_10w;
+        const pat = sec.median_pat_yoy;
+        const r10Cls = Number(r10 || 0) >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400';
+        const patStr = pat !== null && pat !== undefined ? `PAT ${pat >= 0 ? '+' : ''}${Number(pat).toFixed(1)}%` : `>40W ${sec.breadth_40w_pct ?? '—'}%`;
+        return `
+          <div onclick="switchView('sectorTracker')"
+            class="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 hover:bg-blue-50/60 dark:hover:bg-slate-800 cursor-pointer transition-colors">
+            <div class="min-w-0">
+              <div class="font-semibold text-slate-800 dark:text-slate-200 truncate">${escapeHtml(sec.name)}</div>
+              <div class="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400">${sec.stock_count || 0} stocks · ${patStr}</div>
+            </div>
+            <span class="font-mono tabular-nums font-bold ${r10Cls} shrink-0">${r10 !== null && r10 !== undefined ? `${r10 >= 0 ? '+' : ''}${Number(r10).toFixed(1)}%` : '—'} <span class="text-[10px] font-normal text-slate-400">10W</span></span>
+          </div>
+        `;
+      }).join('');
+    }
+  }
+
+  if (wlEl) {
+    const beats = Array.isArray(tp.watchlistBeats) ? tp.watchlistBeats : [];
+    if (beats.length === 0) {
+      wlEl.innerHTML = `
+        <div class="py-3 text-slate-500 dark:text-slate-400">
+          Add companies to a Watchlist to track their latest quarterly earnings beats here.
+          <button type="button" onclick="switchView('watchlist')" class="ml-1 font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer">Open Watchlists &rarr;</button>
+        </div>
+      `;
+    } else {
+      wlEl.innerHTML = beats.slice(0, 4).map(b => {
+        const jsSym = String(b.symbol || '').replace(/'/g, "\\'");
+        const pat = b.pat_yoy;
+        const patStr = pat !== null && pat !== undefined ? `${pat >= 0 ? '+' : ''}${Number(pat).toFixed(1)}% PAT` : '';
+        const patCls = Number(pat || 0) >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400';
+        return `
+          <div onclick="switchView('stock', '${jsSym}')"
+            class="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 hover:bg-blue-50/60 dark:hover:bg-slate-800 cursor-pointer transition-colors">
+            <div class="min-w-0">
+              <div class="font-mono font-bold text-slate-900 dark:text-white truncate">${escapeHtml(b.symbol)} <span class="font-sans font-normal text-[10px] text-slate-500 dark:text-slate-400">· ${escapeHtml(b.quarter)}</span></div>
+              <div class="text-[10px] text-slate-500 dark:text-slate-400 truncate">${escapeHtml(b.company_name || '')}</div>
+            </div>
+            <div class="text-right font-mono tabular-nums shrink-0">
+              <div class="font-bold text-slate-900 dark:text-white">${b.score ?? '—'}/100</div>
+              ${patStr ? `<div class="text-[10px] font-semibold ${patCls}">${patStr}</div>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
   }
 }
 
@@ -12165,7 +12715,7 @@ function renderOverviewBreadth(breadth) {
       ? ` • Institutional Net: ${state.overviewData.institutionalFlows.formatted_total_net}`
       : '';
     const sentiment = (b.ratio || 1.0) >= 1.3 ? 'Bullish Dominance' : (b.ratio || 1.0) >= 0.9 ? 'Balanced / Neutral' : 'Bearish Pressure';
-    const indexName = (sel && sel.options[sel.selectedIndex]?.text) || (activeKey === 'ALL' ? 'Broad Market' : activeKey);
+    const indexName = (sel && sel.options && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex]?.text : null) || (activeKey === 'ALL' ? 'Broad Market' : activeKey);
     subtitle.textContent = `${sentiment} across ${total} constituent equities (${indexName})${condStr}${flowStr}`;
   }
 
@@ -16090,6 +16640,10 @@ async function loadQuarterlyResultsView(forceRefresh = false) {
   const statusEl = document.getElementById('resultsRefreshStatus');
   const statusText = document.getElementById('resultsRefreshStatusText');
 
+  if (typeof window.refreshEarningsCoverageBanner === 'function') {
+    window.refreshEarningsCoverageBanner(forceRefresh);
+  }
+
   // Always sync fresh watchlists (never trust stale session cache when user empties/edits watchlists)
   await syncFreshWatchlistsForResults();
   if (!state.portfolios || state.portfolios.length === 0) {
@@ -16282,6 +16836,29 @@ window.resetResultsFilters = function () {
   const scoreSel = document.getElementById('resultsScoreTierSelect');
   if (scoreSel) scoreSel.value = 'all';
   setResultsSort('date');
+};
+
+window.refreshEarningsCoverageBanner = async function (forceRefresh = false) {
+  const els = document.querySelectorAll('[data-earnings-coverage-bar]');
+  if (!els || els.length === 0) return;
+  try {
+    if (!state.results.coverage || forceRefresh) {
+      const res = await legacyApiFetch('/api/results/coverage');
+      if (res.ok) {
+        const json = await res.json();
+        state.results.coverage = (json && json.data !== undefined && json.meta !== undefined) ? json.data : json;
+      }
+    }
+    const c = state.results.coverage;
+    if (!c) return;
+    const text = `${Number(c.total_reported || 0).toLocaleString('en-IN')} / ${Number(c.total_nse_tracked || 0).toLocaleString('en-IN')} NSE Reported · ${Number(c.coverage_pct || 0).toFixed(1)}% · Screener ${Number(c.pdf_total || 5484).toLocaleString('en-IN')} includes BSE-exclusive scripts`;
+    els.forEach(el => {
+      el.textContent = text;
+      el.title = c.denominator_note || text;
+    });
+  } catch (err) {
+    console.debug('Earnings coverage fetch skipped:', err);
+  }
 };
 
 window.loadQuarterlyResultsView = loadQuarterlyResultsView;
@@ -17077,6 +17654,11 @@ window.getPeadFilteredItems = function () {
     else if (studyFilter === 'leverage') list = list.filter(w => (w.study || {}).is_op_leverage);
     else if (studyFilter === 'growth') list = list.filter(w => (w.study || {}).is_high_growth);
     else if (studyFilter === 'pe_contract') list = list.filter(w => (w.study || {}).is_pe_contracted);
+  }
+
+  // 5. Unified Cross-Filter Bar (Sector, Sub-Sector, Index, Company, Watchlist, Portfolio, MCap Min/Max)
+  if (window.CustomAnalytics && typeof window.CustomAnalytics.matchesCrossFilter === 'function') {
+    list = list.filter(item => window.CustomAnalytics.matchesCrossFilter('pead', item.symbol, item));
   }
 
   return list;
@@ -19284,17 +19866,32 @@ function updateGrowthMatrixCohortTelemetry(list) {
       const qLabels = { q1: 'High Growth', q2: 'Turnaround', q3: 'Margin Drops', multibaggers: 'PAT > 100%' };
       chips.push({ label: `Quadrant: ${qLabels[qk] || qk}`, action: "setGrowthMatrixQuadrant('all')" });
     }
-    const cap = document.getElementById('resultsMatrixCapFilter')?.value;
-    if (cap && cap !== 'ALL') {
-      chips.push({ label: `Cap: ${cap}`, action: "document.getElementById('resultsMatrixCapFilter').value='ALL'; handleResultsMatrixFilters()" });
-    }
-    const sec = document.getElementById('resultsMatrixSectorFilter')?.value;
-    if (sec && sec !== 'ALL') {
-      chips.push({ label: `Sector: ${sec}`, action: "document.getElementById('resultsMatrixSectorFilter').value='ALL'; handleResultsMatrixFilters()" });
+    const taxMode = window.growthMatrixTaxonomyMode || 'index';
+    if (taxMode === 'custom') {
+      const cSec = document.getElementById('resultsMatrixCustomSectorFilter')?.value;
+      if (cSec && cSec !== 'ALL') {
+        chips.push({ label: `Custom Sector: ${cSec}`, action: "document.getElementById('resultsMatrixCustomSectorFilter').value='ALL'; handleGrowthMatrixCustomSectorChange()" });
+      }
+      const cSub = document.getElementById('resultsMatrixCustomSubSectorFilter')?.value;
+      if (cSub && cSub !== 'ALL') {
+        chips.push({ label: `Sub-Sector: ${cSub}`, action: "document.getElementById('resultsMatrixCustomSubSectorFilter').value='ALL'; handleResultsMatrixFilters()" });
+      }
+    } else {
+      const cap = document.getElementById('resultsMatrixCapFilter')?.value;
+      if (cap && cap !== 'ALL') {
+        chips.push({ label: `Cap: ${cap}`, action: "document.getElementById('resultsMatrixCapFilter').value='ALL'; handleResultsMatrixFilters()" });
+      }
+      const sec = document.getElementById('resultsMatrixSectorFilter')?.value;
+      if (sec && sec !== 'ALL') {
+        chips.push({ label: `Sector: ${sec}`, action: "document.getElementById('resultsMatrixSectorFilter').value='ALL'; handleResultsMatrixFilters()" });
+      }
     }
     const wl = document.getElementById('resultsMatrixWatchlistFilter')?.value;
     if (wl && wl !== 'ALL') {
       chips.push({ label: `Watchlist Active`, action: "document.getElementById('resultsMatrixWatchlistFilter').value='ALL'; handleResultsMatrixFilters()" });
+    }
+    if (window.CustomAnalytics && typeof window.CustomAnalytics.hasActiveCrossFilter === 'function' && window.CustomAnalytics.hasActiveCrossFilter('gm')) {
+      chips.push({ label: `Cross-Filters Active`, action: "window.CustomAnalytics.resetCrossFilter('gm')" });
     }
     const scoreTier = state.results.scoreTierFilter;
     if (scoreTier && scoreTier !== 'all') {
@@ -19395,10 +19992,22 @@ window.saveCohortAsWatchlist = async function (type) {
 window.resetGrowthMatrixSliders = function () {
   const capSel = document.getElementById('resultsMatrixCapFilter');
   if (capSel) capSel.value = 'ALL';
+  const secSel = document.getElementById('resultsMatrixSectorFilter');
+  if (secSel) secSel.value = 'ALL';
+  const cSecSel = document.getElementById('resultsMatrixCustomSectorFilter');
+  if (cSecSel) cSecSel.value = 'ALL';
+  const cSubSel = document.getElementById('resultsMatrixCustomSubSectorFilter');
+  if (cSubSel) {
+    cSubSel.innerHTML = '<option value="ALL">All Sub-Sectors</option>';
+    cSubSel.value = 'ALL';
+  }
   const wlSel = document.getElementById('resultsMatrixWatchlistFilter');
   if (wlSel) wlSel.value = 'ALL';
   const portSel = document.getElementById('resultsMatrixPortfolioFilter');
   if (portSel) portSel.value = 'ALL';
+  if (window.CustomAnalytics && typeof window.CustomAnalytics.resetCrossFilter === 'function') {
+    window.CustomAnalytics.resetCrossFilter('gm');
+  }
 
   if (state.results.matrixMode === 'pead') {
     window.setPeadArchetypeFilter('all');
@@ -19490,30 +20099,45 @@ function renderResultsGrowthChart(resultsList) {
 
   window.populateMatrixCustomFilters();
 
-  // Apply Custom Filters (Market Cap, Sector, Watchlist, Portfolio, Score Tier)
-  const capFilter = document.getElementById('resultsMatrixCapFilter')?.value || 'ALL';
-  const secFilter = document.getElementById('resultsMatrixSectorFilter')?.value || 'ALL';
+  // Apply Taxonomy Filters (Mutually exclusive: Index Sectors OR Custom Sectors)
+  const taxMode = window.growthMatrixTaxonomyMode || 'index';
   const wlFilter = document.getElementById('resultsMatrixWatchlistFilter')?.value || 'ALL';
   const portFilter = document.getElementById('resultsMatrixPortfolioFilter')?.value || 'ALL';
   const scoreTierFilter = state.results.scoreTierFilter;
 
-  if (capFilter !== 'ALL') {
-    list = list.filter(item => {
-      const val = item.valuation || {};
-      const mcapCr = val.mcap_cr || (val.market_cap ? val.market_cap / 1e7 : null);
-      if (!mcapCr) return false;
-      if (capFilter === 'LARGE') return mcapCr >= 25000;
-      if (capFilter === 'MID') return mcapCr >= 5000 && mcapCr < 25000;
-      if (capFilter === 'SMALL') return mcapCr < 5000;
-      return true;
-    });
-  }
-
-  if (secFilter !== 'ALL') {
-    list = list.filter(item => {
-      const s = item.sector || item.valuation?.sector || (item.company_info?.sector);
-      return s === secFilter;
-    });
+  if (taxMode === 'custom') {
+    const customSecFilter = document.getElementById('resultsMatrixCustomSectorFilter')?.value || 'ALL';
+    const customSubFilter = document.getElementById('resultsMatrixCustomSubSectorFilter')?.value || 'ALL';
+    if (customSecFilter !== 'ALL' || customSubFilter !== 'ALL') {
+      list = list.filter(item => {
+        const meta = window.CustomAnalytics?.getSymbolMeta?.(item.symbol || item.raw_symbol);
+        const cSec = meta?.cs || 'Unclassified';
+        const cSub = meta?.css || 'Unclassified';
+        if (customSecFilter !== 'ALL' && cSec !== customSecFilter) return false;
+        if (customSubFilter !== 'ALL' && cSub !== customSubFilter) return false;
+        return true;
+      });
+    }
+  } else {
+    const capFilter = document.getElementById('resultsMatrixCapFilter')?.value || 'ALL';
+    const secFilter = document.getElementById('resultsMatrixSectorFilter')?.value || 'ALL';
+    if (capFilter !== 'ALL') {
+      list = list.filter(item => {
+        const val = item.valuation || {};
+        const mcapCr = val.mcap_cr || (val.market_cap ? val.market_cap / 1e7 : null);
+        if (!mcapCr) return false;
+        if (capFilter === 'LARGE') return mcapCr >= 25000;
+        if (capFilter === 'MID') return mcapCr >= 5000 && mcapCr < 25000;
+        if (capFilter === 'SMALL') return mcapCr < 5000;
+        return true;
+      });
+    }
+    if (secFilter !== 'ALL') {
+      list = list.filter(item => {
+        const s = item.sector || item.valuation?.sector || (item.company_info?.sector);
+        return s === secFilter;
+      });
+    }
   }
 
   if (wlFilter !== 'ALL' && state.watchlists) {
@@ -19549,6 +20173,11 @@ function renderResultsGrowthChart(resultsList) {
       if (scoreTierFilter === 'weak') return s < 45;
       return true;
     });
+  }
+
+  // Apply unified Cross-Filters (Index, Company, MCap Min/Max + Buckets)
+  if (window.CustomAnalytics && typeof window.CustomAnalytics.matchesCrossFilter === 'function') {
+    list = list.filter(item => window.CustomAnalytics.matchesCrossFilter('gm', item.symbol || item.raw_symbol, item));
   }
 
   state.results._lastGrowthFilteredList = list;
@@ -20614,7 +21243,7 @@ async function loadMarketBreadthView(forceRefresh = false) {
   }
 
   try {
-    const universe = window.appState?.activeUniverse || state.activeUniverse || 'ALL_NSE_EQ';
+    const universe = window.appState?.activeUniverse || state.activeUniverse || 'ALL_NSE_PLUS_SME';
     const url = `/api/breadth/summary?universe=${encodeURIComponent(universe)}${forceRefresh ? '&force_refresh=true' : ''}`;
     const data = await TerminalCache.fetchCachedJson(`breadth:${universe}`, url, {
       forceRefresh,
@@ -21161,6 +21790,58 @@ function renderMarketBreadthDashboard(data) {
   // 4. Sectoral Breadth Heatmap Table (with Interactive Sorting & Category Filters)
   renderSectoralBreadthTable();
   renderBreadthCharts(data);
+  renderBreadthCustomSectorStrip(data);
+}
+
+function renderBreadthCustomSectorStrip(data) {
+  const grid = document.getElementById('breadthCustomSectorSummary');
+  const linksEl = document.getElementById('breadthScannerQuickLinks');
+  const regime = String(data?.summary?.regime || '').toLowerCase();
+
+  if (linksEl) {
+    const isBull = regime.includes('bull') || regime.includes('rally') || regime.includes('expansion');
+    const primaryScans = isBull
+      ? [
+          { id: 'stage2_leaders', label: 'Stage 2 Leaders' },
+          { id: 'new_stage2', label: 'Fresh Stage 2 Breakouts' },
+        ]
+      : [
+          { id: 'vcp', label: 'VCP Volatility Coils' },
+          { id: 'bullish_rsi_div_daily', label: 'Bullish Turning Pivots' },
+        ];
+    linksEl.innerHTML = [
+      ...primaryScans.map(sc => `<button type="button" onclick="switchView('scanners'); setTimeout(()=>window.selectReadyScan?.('${sc.id}'),80)" class="px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800/60 font-semibold cursor-pointer">${sc.label} &rarr;</button>`),
+      `<button type="button" onclick="switchView('sectorTracker'); setTimeout(()=>window.setSectorTrackerSectionMode?.('ema_breadth'),40)" class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold cursor-pointer">Full Sector EMA Breadth &rarr;</button>`,
+    ].join('');
+  }
+
+  if (!grid) return;
+  const cs = data?.custom_sector_breadth;
+  const list = Array.isArray(cs?.top_momentum) ? cs.top_momentum.slice(0, 6) : [];
+  if (!cs?.available || list.length === 0) {
+    grid.innerHTML = `
+      <div class="col-span-full text-slate-500 dark:text-slate-400 text-center py-2">
+        Custom sector 40W breadth will appear once Custom Sector Tracker has computed.
+      </div>
+    `;
+    return;
+  }
+
+  grid.innerHTML = list.map(sec => {
+    const b40 = Number(sec.breadth_40w_pct ?? 0);
+    const bCls = b40 >= 60 ? 'text-emerald-600 dark:text-emerald-400' : (b40 >= 40 ? 'text-blue-600 dark:text-blue-400' : 'text-amber-600 dark:text-amber-400');
+    const r10 = sec.ret_10w;
+    return `
+      <div onclick="switchView('sectorTracker'); setTimeout(()=>window.setSectorTrackerSectionMode?.('ema_breadth'),40)"
+        class="p-2.5 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800 hover:border-blue-400 cursor-pointer transition-colors">
+        <div class="font-semibold text-slate-800 dark:text-slate-200 truncate" title="${escapeHtml(sec.name)}">${escapeHtml(sec.name)}</div>
+        <div class="flex items-baseline justify-between mt-1 font-mono tabular-nums">
+          <span class="font-bold ${bCls}">${b40.toFixed(1)}% <span class="text-[10px] font-normal text-slate-400">&gt;40W</span></span>
+          <span class="text-[10px] text-slate-500 dark:text-slate-400">${r10 !== null && r10 !== undefined ? `${r10 >= 0 ? '+' : ''}${Number(r10).toFixed(1)}% 10W` : ''}</span>
+        </div>
+      </div>
+    `;
+  }).join('');
 }
 
 function renderBreadthHistoricalTimeline(data) {
@@ -22519,330 +23200,1032 @@ function renderBreadthDrilldownTable() {
 }
 
 // ==========================================
-// CURATED STRATEGY SCANNERS WORKSTATION
+// READY SCANNERS HUB (INSTITUTIONAL CATALOG)
 // ==========================================
 
+const READY_SCANNERS_FOLLOW_KEY = 'ist_followed_ready_scans_v1';
+
+const readyScannersState = {
+  universe: 'ALL_NSE_PLUS_SME',
+  data: null,
+  cacheByUniverse: {},
+  loading: false,
+  activeCategory: 'ALL',
+  sentiment: 'ALL',
+  catalogSearch: '',
+  followedIds: new Set(),
+  combineIds: [],
+  // Detail drill-down mode: null | { mode: 'single', scanId } | { mode: 'combined', scanIds: [...] }
+  detail: null,
+  detailSearch: '',
+  detailSector: 'ALL',
+  detailSegment: 'ALL',
+  detailStage: 'ALL',
+  detailSort: 'rs_desc',
+  detailSortCol: 'rs_rank',
+  detailSortDir: 'desc',
+  detailShowAll: false,
+  lastFilteredRows: []
+};
+
+function _loadFollowedReadyScans() {
+  try {
+    const raw = localStorage.getItem(READY_SCANNERS_FOLLOW_KEY);
+    if (!raw) return;
+    const arr = JSON.parse(raw);
+    if (Array.isArray(arr)) {
+      readyScannersState.followedIds = new Set(arr.filter(Boolean));
+    }
+  } catch (_) {}
+}
+
+function _saveFollowedReadyScans() {
+  try {
+    localStorage.setItem(READY_SCANNERS_FOLLOW_KEY, JSON.stringify([...readyScannersState.followedIds]));
+  } catch (_) {}
+}
+
+function _rsEscapeHtml(str) {
+  return String(str == null ? '' : str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function _rsSentimentTextClass(sentiment) {
+  if (sentiment === 'Bullish') return 'text-emerald-600 dark:text-emerald-400';
+  if (sentiment === 'Bearish') return 'text-rose-600 dark:text-rose-400';
+  return 'text-slate-500 dark:text-slate-400';
+}
+
+function _rsStageTextClass(stage) {
+  if (stage === 2) return 'text-emerald-600 dark:text-emerald-400 font-semibold';
+  if (stage === 1) return 'text-sky-600 dark:text-sky-400 font-medium';
+  if (stage === 3) return 'text-amber-600 dark:text-amber-400 font-medium';
+  if (stage === 4) return 'text-rose-600 dark:text-rose-400 font-medium';
+  return 'text-slate-500 dark:text-slate-400';
+}
+
+function _rsFormatPct(val, showSign = true) {
+  if (val === null || val === undefined || Number.isNaN(Number(val))) return '—';
+  const n = Number(val);
+  return `${showSign && n > 0 ? '+' : ''}${n.toFixed(2)}%`;
+}
+
+function _rsPctColorClass(val) {
+  if (val === null || val === undefined || Number.isNaN(Number(val))) return 'text-slate-400';
+  const n = Number(val);
+  if (n > 0) return 'text-emerald-600 dark:text-emerald-400';
+  if (n < 0) return 'text-rose-600 dark:text-rose-400';
+  return 'text-slate-500 dark:text-slate-400';
+}
+
+function _rsGetScanById(scanId) {
+  const scans = readyScannersState.data?.scans || [];
+  return scans.find(s => s.id === scanId) || null;
+}
+
+function _rsComputeCombinedSymbols(scanIds) {
+  const ids = (scanIds || []).filter(Boolean);
+  if (!ids.length || !readyScannersState.data) return [];
+  let sets = ids.map(id => {
+    const sc = _rsGetScanById(id);
+    return new Set(sc?.symbols || []);
+  });
+  sets.sort((a, b) => a.size - b.size);
+  const base = [...sets[0]];
+  return base.filter(sym => sets.every(st => st.has(sym)));
+}
+
 function initScannersWorkstation() {
-  const searchInput = document.getElementById('scannersSearchInput');
+  _loadFollowedReadyScans();
+
+  const universeSelect = document.getElementById('rsUniverseSelect');
+  universeSelect?.addEventListener('change', (e) => {
+    readyScannersState.universe = e.target.value || 'ALL_NSE_PLUS_SME';
+    readyScannersState.detail = null;
+    readyScannersState.combineIds = [];
+    loadScannersView(false);
+  });
+
+  const catalogSearch = document.getElementById('rsCatalogSearch');
+  catalogSearch?.addEventListener('input', (e) => {
+    readyScannersState.catalogSearch = (e.target.value || '').toLowerCase().trim();
+    renderReadyScannersCatalog();
+  });
+
+  const detailSearch = document.getElementById('scannersSearchInput');
+  detailSearch?.addEventListener('input', (e) => {
+    readyScannersState.detailSearch = (e.target.value || '').toLowerCase().trim();
+    readyScannersState.detailShowAll = false;
+    renderScannersTable();
+  });
+
   const sectorSelect = document.getElementById('scannersSectorSelect');
-  const capSelect = document.getElementById('scannersCapSelect');
-  const changeSelect = document.getElementById('scannersChangeSelect');
-  const sortSelect = document.getElementById('scannersSortSelect');
-
-  searchInput?.addEventListener('input', (e) => {
-    state.scanners.search = e.target.value.toLowerCase().trim();
-    renderScannersTable();
-  });
-
   sectorSelect?.addEventListener('change', (e) => {
-    state.scanners.sector = e.target.value;
+    readyScannersState.detailSector = e.target.value || 'ALL';
+    readyScannersState.detailShowAll = false;
     renderScannersTable();
   });
 
-  capSelect?.addEventListener('change', (e) => {
-    state.scanners.cap = e.target.value;
+  const segSelect = document.getElementById('rsDetailSegmentSelect');
+  segSelect?.addEventListener('change', (e) => {
+    readyScannersState.detailSegment = e.target.value || 'ALL';
+    readyScannersState.detailShowAll = false;
     renderScannersTable();
   });
 
-  changeSelect?.addEventListener('change', (e) => {
-    state.scanners.change = e.target.value;
+  const stageSelect = document.getElementById('rsDetailStageSelect');
+  stageSelect?.addEventListener('change', (e) => {
+    readyScannersState.detailStage = e.target.value || 'ALL';
+    readyScannersState.detailShowAll = false;
     renderScannersTable();
   });
 
+  const sortSelect = document.getElementById('scannersSortSelect');
   sortSelect?.addEventListener('change', (e) => {
-    state.scanners.sort = e.target.value;
+    const val = e.target.value || 'rs_desc';
+    readyScannersState.detailSort = val;
+    const map = {
+      rs_desc: ['rs_rank', 'desc'],
+      mcap_desc: ['mcap_cr', 'desc'],
+      turnover_desc: ['turnover_cr', 'desc'],
+      day_desc: ['day_pct', 'desc'],
+      day_asc: ['day_pct', 'asc'],
+      ret1m_desc: ['ret_1m', 'desc'],
+      vol_desc: ['vol_ratio', 'desc'],
+      high52_asc: ['dist_52w_high', 'asc'],
+      rsi_asc: ['rsi_d', 'asc'],
+      rsi_desc: ['rsi_d', 'desc']
+    };
+    const mapped = map[val] || ['rs_rank', 'desc'];
+    readyScannersState.detailSortCol = mapped[0];
+    readyScannersState.detailSortDir = mapped[1];
     renderScannersTable();
   });
 }
 
 async function loadScannersView(forceRefresh = false) {
-  const tbody = document.getElementById('scannersTableBody');
-  if (tbody && (!state.breadth.data || forceRefresh)) {
-    tbody.innerHTML = `
-      <tr>
-        <td colspan="7" class="py-12 text-center text-slate-400 text-xs">
-          <div class="inline-block animate-spin rounded-full h-5 w-5 border-2 border-emerald-600 border-t-transparent mb-2"></div>
-          <div>Scanning 1,200+ equities across curated quantitative strategies...</div>
-        </td>
-      </tr>`;
+  const uKey = readyScannersState.universe || 'ALL_NSE_PLUS_SME';
+  const loadingEl = document.getElementById('rsCatalogLoading');
+  const gridEl = document.getElementById('rsCatalogGrid');
+  const metaEl = document.getElementById('rsHeaderMeta');
+
+  if (!forceRefresh && readyScannersState.cacheByUniverse[uKey]) {
+    readyScannersState.data = readyScannersState.cacheByUniverse[uKey];
+    renderReadyScannersHub();
+    return;
   }
 
-  if (!state.breadth.data || forceRefresh) {
-    await loadMarketBreadthView(forceRefresh);
+  readyScannersState.loading = true;
+  if (loadingEl) loadingEl.classList.remove('hidden');
+  if (gridEl) gridEl.innerHTML = '';
+  if (metaEl) metaEl.textContent = 'Scanning NSE & SME equity universe across 126 quantitative models...';
+
+  try {
+    const qs = `universe=${encodeURIComponent(uKey)}${forceRefresh ? '&force_refresh=true' : ''}`;
+    const res = await legacyApiFetch(`/api/ready-scanners?${qs}`);
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    const payload = await res.json();
+    if (!payload || !Array.isArray(payload.scans)) {
+      throw new Error('Invalid scanner catalog payload');
+    }
+    readyScannersState.cacheByUniverse[uKey] = payload;
+    readyScannersState.data = payload;
+    renderReadyScannersHub();
+    setRefreshTimestamp('scanners');
+  } catch (err) {
+    console.error('Ready Scanners load failed:', err);
+    if (metaEl) metaEl.textContent = 'Unable to load scanners right now. Click Refresh to retry.';
+    if (gridEl) {
+      gridEl.innerHTML = `
+        <div class="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-8 text-center space-y-2">
+          <p class="text-sm font-semibold text-slate-800 dark:text-slate-200">Could not load Ready Scanners</p>
+          <p class="text-xs text-slate-500 dark:text-slate-400">${_rsEscapeHtml(err?.message || 'Network or server error')}</p>
+        </div>`;
+    }
+  } finally {
+    readyScannersState.loading = false;
+    if (loadingEl) loadingEl.classList.add('hidden');
   }
-
-  // Populate sector filter dropdown if needed
-  populateScannersSectorDropdown();
-
-  renderScannersTable();
-  setRefreshTimestamp('scanners');
 }
 window.loadScannersView = loadScannersView;
 
-function populateScannersSectorDropdown() {
-  const sectorSelect = document.getElementById('scannersSectorSelect');
-  if (!sectorSelect || !sectorSelect.options || sectorSelect.options.length > 1) return;
+function renderReadyThreePillars() {
+  const grid = document.getElementById('rsThreePillarsGrid');
+  if (!grid || !readyScannersState.data) return;
 
-  const data = state.breadth.data;
-  if (!data || !data.sectoral_breadth) return;
+  const pillars = [
+    {
+      title: '1. Turning-Point Divergence Pivots',
+      subtitle: 'RSI & MACD pivot inflections where trend momentum shifts first',
+      items: [
+        { id: 'bullish_rsi_div_daily', label: 'Daily Bullish RSI Reversal Pivot', tone: 'text-emerald-600 dark:text-emerald-400' },
+        { id: 'bearish_rsi_div_daily', label: 'Daily Bearish RSI Exhaustion Pivot', tone: 'text-rose-600 dark:text-rose-400' },
+        { id: 'bullish_rsi_div_weekly', label: 'Weekly Structural RSI Bottom Pivot', tone: 'text-emerald-600 dark:text-emerald-400' },
+        { id: 'bullish_macd_div', label: 'Bullish MACD Impulse Divergence', tone: 'text-emerald-600 dark:text-emerald-400' },
+        { id: 'hidden_bullish_conv', label: 'Hidden Trend Continuation Convergence', tone: 'text-sky-600 dark:text-sky-400' }
+      ]
+    },
+    {
+      title: '2. Base Architecture & Contractions',
+      subtitle: 'VCP range coils, uncharted-high shelves, flat/cup bases & Stage 2 trends',
+      items: [
+        { id: 'setup_vcp', label: 'Volatility Contraction Pattern (VCP Coil)', tone: 'text-emerald-600 dark:text-emerald-400' },
+        { id: 'setup_bluesky', label: 'Uncharted-High Pre-Breakout Shelf', tone: 'text-emerald-600 dark:text-emerald-400' },
+        { id: 'setup_flat_base', label: 'Shallow Lateral Box Base (≤ 15%)', tone: 'text-sky-600 dark:text-sky-400' },
+        { id: 'setup_cup_handle', label: 'Rounded Recovery & Tight Handle', tone: 'text-sky-600 dark:text-sky-400' },
+        { id: 'weinstein_stage2_all', label: 'Cycle Stage 2 · Structural Uptrend', tone: 'text-emerald-600 dark:text-emerald-400' }
+      ]
+    },
+    {
+      title: '3. Fresh Cycle Transitions',
+      subtitle: 'Weekly Stan Weinstein Stage flips & newly forming base regimes',
+      items: [
+        { id: 'new_stage2', label: 'Fresh Stage 2 Breakout Transition', tone: 'text-emerald-600 dark:text-emerald-400' },
+        { id: 'stage4_to_stage1_base', label: 'Cycle Flip · Stage 4 → Stage 1 Basing', tone: 'text-sky-600 dark:text-sky-400' },
+        { id: 'entered_stage3', label: 'Fresh Stage 3 Topping Transition', tone: 'text-amber-600 dark:text-amber-400' },
+        { id: 'entered_stage4', label: 'Fresh Stage 4 Breakdown Transition', tone: 'text-rose-600 dark:text-rose-400' },
+        { id: 'weinstein_stage1_all', label: 'Cycle Stage 1 · Equilibrium Base', tone: 'text-sky-600 dark:text-sky-400' }
+      ]
+    }
+  ];
 
-  const sectors = data.sectoral_breadth.map(s => s.sector || s.name).filter(Boolean);
-  sectors.sort();
+  grid.innerHTML = pillars.map(p => {
+    const rowsHtml = p.items.map(it => {
+      const sc = _rsGetScanById(it.id);
+      const cnt = sc ? (sc.count || 0) : 0;
+      return `
+        <button type="button" onclick="openReadyScanner('${it.id}')"
+          class="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-800/90 transition-colors text-left cursor-pointer group">
+          <span class="text-xs font-medium text-slate-700 dark:text-slate-200 group-hover:text-slate-950 dark:group-hover:text-white truncate">${_rsEscapeHtml(it.label)}</span>
+          <span class="text-xs font-mono tabular-nums font-semibold shrink-0 ${it.tone}">${cnt.toLocaleString('en-IN')}</span>
+        </button>`;
+    }).join('');
 
-  sectors.forEach(sec => {
-    const opt = document.createElement('option');
-    opt.value = sec;
-    opt.textContent = sec;
-    sectorSelect.appendChild(opt);
-  });
+    return `
+      <div class="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3.5 flex flex-col justify-between">
+        <div class="mb-2">
+          <div class="text-xs font-bold text-slate-900 dark:text-white tracking-tight">${_rsEscapeHtml(p.title)}</div>
+          <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">${_rsEscapeHtml(p.subtitle)}</div>
+        </div>
+        <div class="space-y-0.5 border-t border-slate-200/70 dark:border-slate-800/80 pt-2">
+          ${rowsHtml}
+        </div>
+      </div>`;
+  }).join('');
 }
 
-window.switchScannersStrategy = function (strategyId) {
-  state.scanners.activeStrategy = strategyId;
+function renderReadyScannersHub() {
+  const data = readyScannersState.data;
+  if (!data) return;
 
-  const pills = document.querySelectorAll('.scanners-strategy-pill');
-  pills.forEach(btn => {
-    btn.className = 'scanners-strategy-pill px-3 py-1.5 rounded-xl font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5';
-  });
-
-  const activeBtn = document.getElementById(`scTab_${strategyId}`);
-  if (activeBtn) {
-    activeBtn.className = 'scanners-strategy-pill px-3 py-1.5 rounded-xl font-bold bg-blue-600 text-white shadow-xs transition-all whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5';
+  const metaEl = document.getElementById('rsHeaderMeta');
+  if (metaEl) {
+    const uCount = (data.universe_count || 0).toLocaleString('en-IN');
+    const sCount = (data.total_scans || 0).toLocaleString('en-IN');
+    const asOf = data.as_of_date || '--';
+    metaEl.textContent = `${uCount} equities scanned · ${sCount} quantitative models · As of ${asOf}`;
   }
 
-  renderScannersTable();
+  renderReadyThreePillars();
+  renderReadyWeinsteinStrip();
+  renderReadyCategoryTabs();
+  renderReadyCombineBar();
+
+  // Keep catalog always visible underneath so overlay never pushes or hides the page
+  document.getElementById('readyScannersCatalogWrap')?.classList.remove('hidden');
+  renderReadyScannersCatalog();
+
+  if (readyScannersState.detail) {
+    document.getElementById('readyScannersDetailWrap')?.classList.remove('hidden');
+    renderScannersTable();
+  } else {
+    document.getElementById('readyScannersDetailWrap')?.classList.add('hidden');
+  }
+
   if (typeof refreshLucideIcons === 'function') refreshLucideIcons();
+}
+
+function renderReadyWeinsteinStrip() {
+  const strip = document.getElementById('rsWeinsteinStrip');
+  const dist = readyScannersState.data?.stage_distribution;
+  if (!strip || !dist) return;
+
+  const items = [
+    { label: 'Stage 1 · Equilibrium Base', count: dist.stage1 || 0, scanId: 'weinstein_stage1_all', cls: 'text-sky-600 dark:text-sky-400' },
+    { label: 'Stage 2 · Structural Uptrend', count: dist.stage2 || 0, scanId: 'weinstein_stage2_all', cls: 'text-emerald-600 dark:text-emerald-400' },
+    { label: 'Stage 3 · Distribution Top', count: dist.stage3 || 0, scanId: 'weinstein_stage3_all', cls: 'text-amber-600 dark:text-amber-400' },
+    { label: 'Stage 4 · Downtrend', count: dist.stage4 || 0, scanId: 'weinstein_stage4_all', cls: 'text-rose-600 dark:text-rose-400' },
+    { label: 'Fresh Stage 2 Flip', count: dist.new_stage2 || 0, scanId: 'new_stage2', cls: 'text-emerald-600 dark:text-emerald-400' },
+    { label: 'Cycle Flip · S4 → S1', count: dist.s4_to_s1 || 0, scanId: 'stage4_to_stage1_base', cls: 'text-sky-600 dark:text-sky-400' },
+    { label: 'Fresh Stage 3 Top', count: dist.entered_s3 || 0, scanId: 'entered_stage3', cls: 'text-amber-600 dark:text-amber-400' },
+    { label: 'Fresh Stage 4 Break', count: dist.entered_s4 || 0, scanId: 'entered_stage4', cls: 'text-rose-600 dark:text-rose-400' }
+  ];
+
+  const activeSingleId = readyScannersState.detail?.mode === 'single' ? readyScannersState.detail.scanId : null;
+
+  strip.innerHTML = items.map(it => {
+    const isActive = activeSingleId === it.scanId;
+    const borderCls = isActive
+      ? 'border-slate-900 dark:border-white bg-slate-50 dark:bg-slate-800/80'
+      : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-white dark:bg-slate-950/40';
+    return `
+      <button type="button" onclick="openReadyScanner('${it.scanId}')"
+        class="px-3 py-2 rounded-lg border ${borderCls} text-left transition-colors cursor-pointer">
+        <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${it.label}</div>
+        <div class="text-base font-bold font-mono tabular-nums mt-0.5 ${it.cls}">${it.count.toLocaleString('en-IN')}</div>
+      </button>`;
+  }).join('');
+}
+
+function renderReadyCategoryTabs() {
+  const wrap = document.getElementById('rsCategoryTabs');
+  const data = readyScannersState.data;
+  if (!wrap || !data) return;
+
+  const totalScans = (data.scans || []).length;
+  const followedCount = [...readyScannersState.followedIds].filter(id => _rsGetScanById(id)).length;
+
+  const tabs = [
+    { id: 'ALL', label: `All (${totalScans})` },
+    { id: 'FOLLOWING', label: `Following (${followedCount})` },
+    ...(data.categories || []).map(c => ({ id: c.id, label: `${c.name} (${c.scan_count})` }))
+  ];
+
+  wrap.innerHTML = tabs.map(t => {
+    const active = readyScannersState.activeCategory === t.id;
+    const cls = active
+      ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-950 font-semibold'
+      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 font-medium';
+    return `
+      <button type="button" onclick="setReadyScanCategory('${t.id}')"
+        class="px-3 py-1.5 rounded-lg text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0 ${cls}">
+        ${_rsEscapeHtml(t.label)}
+      </button>`;
+  }).join('');
+}
+
+window.setReadyScanCategory = function (catId) {
+  readyScannersState.activeCategory = catId || 'ALL';
+  if (readyScannersState.detail) {
+    readyScannersState.detail = null;
+    document.getElementById('readyScannersDetailWrap')?.classList.add('hidden');
+    document.body.style.overflow = '';
+  }
+  renderReadyCategoryTabs();
+  renderReadyScannersCatalog();
 };
 
-function renderScannersTable() {
-  const data = state.breadth.data;
-  if (!data || !data.scanners) return;
+window.setReadyScanSentiment = function (sent) {
+  readyScannersState.sentiment = sent || 'ALL';
+  document.querySelectorAll('.rs-sent-btn').forEach(btn => {
+    const isAct = btn.getAttribute('data-sentiment') === readyScannersState.sentiment;
+    btn.className = isAct
+      ? 'rs-sent-btn px-2.5 py-1 rounded-md text-xs font-semibold bg-white dark:bg-slate-800 text-slate-900 dark:text-white cursor-pointer whitespace-nowrap'
+      : 'rs-sent-btn px-2.5 py-1 rounded-md text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 cursor-pointer whitespace-nowrap';
+  });
+  renderReadyScannersCatalog();
+};
 
-  const strategyId = state.scanners.activeStrategy || 'most_matched_scans';
-  const sc = data.scanners[strategyId] || { name: 'Curated Strategy', description: '', items: [] };
+function renderReadyCombineBar() {
+  const bar = document.getElementById('rsCombineBar');
+  const listEl = document.getElementById('rsCombineList');
+  const cntEl = document.getElementById('rsCombineCountText');
+  if (!bar || !listEl || !cntEl) return;
 
-  const descEl = document.getElementById('scannersDesc');
-  if (descEl) descEl.textContent = sc.description || 'Institutional quantitative screening template.';
+  const ids = readyScannersState.combineIds.filter(id => _rsGetScanById(id));
+  readyScannersState.combineIds = ids;
 
-  const activeBadge = document.getElementById('scannersActiveBadge');
-  if (activeBadge) activeBadge.textContent = sc.name || 'Curated Strategy';
-
-  // Live Formula & How it works Banner
-  const formulaEl = document.getElementById('scannersActiveFormula');
-  const howEl = document.getElementById('scannersActiveHowItWorks');
-  const meta = window.QUANT_TOOLTIP_REGISTRY?.[strategyId];
-  if (formulaEl && meta) {
-    formulaEl.textContent = meta.logic || 'N/A';
-  }
-  if (howEl && meta) {
-    howEl.textContent = meta.interpretation || meta.desc || '';
-  }
-
-  let list = [...(sc.items || sc.stocks || [])];
-
-  // 1. Search Query Filter
-  const term = state.scanners.search;
-  if (term) {
-    list = list.filter(s =>
-      (s.symbol || '').toLowerCase().includes(term) ||
-      (s.name || s.company || '').toLowerCase().includes(term) ||
-      (s.sector || '').toLowerCase().includes(term)
-    );
+  if (!ids.length) {
+    bar.classList.add('hidden');
+    return;
   }
 
-  // 2. Sector Filter
-  const secFilter = state.scanners.sector;
-  if (secFilter && secFilter !== 'ALL') {
-    list = list.filter(s => (s.sector || 'Equities') === secFilter);
-  }
+  bar.classList.remove('hidden');
+  const matchedSyms = _rsComputeCombinedSymbols(ids);
+  listEl.innerHTML = ids.map(id => {
+    const sc = _rsGetScanById(id);
+    return `
+      <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-800 dark:bg-slate-900 border border-slate-600 text-xs font-medium text-slate-100">
+        <span>${_rsEscapeHtml(sc?.name || id)}</span>
+        <button type="button" onclick="toggleCombineReadyScan('${id}', event)"
+          class="text-slate-400 hover:text-white cursor-pointer leading-none" aria-label="Remove scan">&times;</button>
+      </span>`;
+  }).join('');
 
-  // 3. Market Cap Filter
-  const capFilter = state.scanners.cap;
-  if (capFilter && capFilter !== 'ALL') {
-    if (capFilter === 'large_cap') {
-      list = list.filter(s => (s.mcap_cr || 0) >= 25000);
-    } else if (capFilter === 'mid_cap') {
-      list = list.filter(s => (s.mcap_cr || 0) >= 5000 && (s.mcap_cr || 0) < 25000);
-    } else if (capFilter === 'small_cap') {
-      list = list.filter(s => (s.mcap_cr || 0) < 5000);
+  cntEl.textContent = `· ${matchedSyms.length.toLocaleString('en-IN')} matching stock${matchedSyms.length === 1 ? '' : 's'}`;
+}
+
+function _renderScannerCardHtml(sc) {
+  const isFollowed = readyScannersState.followedIds.has(sc.id);
+  const isCombined = readyScannersState.combineIds.includes(sc.id);
+  const sentCls = _rsSentimentTextClass(sc.sentiment);
+  const samples = (sc.sample_companies || []).filter(Boolean);
+  const sampleLine = samples.length
+    ? samples.map(n => _rsEscapeHtml(n)).join(' <span class="text-slate-300 dark:text-slate-700">&middot;</span> ')
+    : '<span class="text-slate-400 dark:text-slate-500">No matching stocks today</span>';
+
+  let deltaHtml = '';
+  if (sc.joined_today !== null && sc.joined_today !== undefined && sc.left_today !== null && sc.left_today !== undefined) {
+    if (sc.joined_today > 0 || sc.left_today > 0) {
+      deltaHtml = `
+        <span class="text-slate-300 dark:text-slate-700">&middot;</span>
+        <span class="text-[11px] font-mono tabular-nums text-emerald-600 dark:text-emerald-400">+${sc.joined_today}</span>
+        <span class="text-[11px] font-mono tabular-nums text-rose-600 dark:text-rose-400">&minus;${sc.left_today}</span>`;
     }
   }
 
-  // 4. Day Change Filter
-  const chgFilter = state.scanners.change;
-  if (chgFilter && chgFilter !== 'ALL') {
-    if (chgFilter === 'gt_5') list = list.filter(s => (s.day_pct || 0) >= 5.0);
-    else if (chgFilter === 'gt_2') list = list.filter(s => (s.day_pct || 0) >= 2.0);
-    else if (chgFilter === 'pos') list = list.filter(s => (s.day_pct || 0) > 0);
-    else if (chgFilter === 'neg') list = list.filter(s => (s.day_pct || 0) < 0);
+  const cardBorder = isCombined
+    ? 'border-slate-900 dark:border-emerald-500/70'
+    : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700';
+
+  const followCls = isFollowed
+    ? 'text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800/60'
+    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800';
+
+  const combineCls = isCombined
+    ? 'text-white dark:text-slate-950 bg-slate-900 dark:bg-emerald-400 border-slate-900 dark:border-emerald-400 font-semibold'
+    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800';
+
+  return `
+    <div onclick="openReadyScanner('${sc.id}')" role="button" tabindex="0"
+      onkeydown="if(event.key==='Enter') openReadyScanner('${sc.id}')"
+      class="bg-white dark:bg-slate-900 rounded-xl border ${cardBorder} p-4 flex flex-col justify-between transition-colors cursor-pointer">
+      <div>
+        <div class="flex items-start justify-between gap-2">
+          <h4 class="text-sm font-semibold text-slate-900 dark:text-slate-100 leading-snug">${_rsEscapeHtml(sc.name)}</h4>
+          <span class="text-[11px] font-semibold shrink-0 ${sentCls}">${_rsEscapeHtml(sc.sentiment)}</span>
+        </div>
+        <p class="text-xs text-slate-500 dark:text-slate-400 mt-1.5 leading-relaxed line-clamp-2">${_rsEscapeHtml(sc.description)}</p>
+        <div class="text-[11px] text-slate-600 dark:text-slate-300 mt-2.5 truncate">${sampleLine}</div>
+      </div>
+
+      <div class="flex items-center justify-between gap-2 pt-3 mt-3 border-t border-slate-100 dark:border-slate-800/80">
+        <div class="flex items-center gap-1.5 min-w-0">
+          <span class="text-xs font-mono tabular-nums font-semibold text-slate-800 dark:text-slate-200 whitespace-nowrap">${(sc.count || 0).toLocaleString('en-IN')} stocks</span>
+          ${deltaHtml}
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button type="button" onclick="toggleFollowReadyScan('${sc.id}', event)"
+            class="px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap ${followCls}">
+            ${isFollowed ? 'Following' : 'Follow'}
+          </button>
+          <button type="button" onclick="toggleCombineReadyScan('${sc.id}', event)"
+            class="px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap ${combineCls}">
+            ${isCombined ? 'Combined' : 'Combine'}
+          </button>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderReadyScannersCatalog() {
+  const data = readyScannersState.data;
+  const gridEl = document.getElementById('rsCatalogGrid');
+  const emptyEl = document.getElementById('rsCatalogEmpty');
+  const countEl = document.getElementById('rsVisibleScanCount');
+  if (!data || !gridEl) return;
+
+  const q = readyScannersState.catalogSearch;
+  const sent = readyScannersState.sentiment;
+  const cat = readyScannersState.activeCategory;
+
+  let filtered = (data.scans || []).filter(sc => {
+    if (cat === 'FOLLOWING' && !readyScannersState.followedIds.has(sc.id)) return false;
+    if (cat !== 'ALL' && cat !== 'FOLLOWING' && sc.category !== cat) return false;
+    if (sent !== 'ALL' && sc.sentiment !== sent) return false;
+    if (q) {
+      const hay = `${sc.name} ${sc.description} ${sc.formula} ${(sc.sample_companies || []).join(' ')}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (countEl) {
+    countEl.textContent = `${filtered.length} scan${filtered.length === 1 ? '' : 's'}`;
   }
 
-  // 5. Sort Filter
-  const sort = state.scanners.sort;
-  if (strategyId === 'most_matched_scans' && (!sort || sort === 'day_desc')) {
-    list.sort((a, b) => {
-      const mA = a.match_count || 0;
-      const mB = b.match_count || 0;
-      if (mB !== mA) return mB - mA;
-      return (b.day_pct || 0) - (a.day_pct || 0);
-    });
-  } else if (sort === 'day_desc') {
-    list.sort((a, b) => (b.day_pct || 0) - (a.day_pct || 0));
-  } else if (sort === 'day_asc') {
-    list.sort((a, b) => (a.day_pct || 0) - (b.day_pct || 0));
-  } else if (sort === 'mcap_desc') {
-    list.sort((a, b) => (b.mcap_cr || 0) - (a.mcap_cr || 0));
-  } else if (sort === 'high52_desc') {
-    list.sort((a, b) => (b.pct_from_high52 || 0) - (a.pct_from_high52 || 0));
-  } else if (sort === 'pe_asc') {
-    list.sort((a, b) => {
-      const pA = (a.pe && a.pe > 0) ? a.pe : 999999;
-      const pB = (b.pe && b.pe > 0) ? b.pe : 999999;
-      return pA - pB;
-    });
-  }
-
-  const badgeEl = document.getElementById('scannersCountBadge');
-  if (badgeEl) badgeEl.textContent = `${list.length} Stocks`;
-
-  const tbody = document.getElementById('scannersTableBody');
-  const emptyEl = document.getElementById('scannersEmpty');
-  if (!tbody) return;
-
-  if (list.length === 0) {
-    tbody.innerHTML = '';
+  if (!filtered.length) {
+    gridEl.innerHTML = '';
     if (emptyEl) emptyEl.classList.remove('hidden');
     return;
   }
-
   if (emptyEl) emptyEl.classList.add('hidden');
 
-  tbody.innerHTML = list.map(s => {
-    const isGainer = (s.day_pct || 0) >= 0;
-    const dayClass = isGainer
-      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-800/60'
-      : 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200/60 dark:border-rose-800/60';
+  if (cat === 'ALL' && !q) {
+    const catMap = {};
+    filtered.forEach(sc => {
+      if (!catMap[sc.category]) catMap[sc.category] = [];
+      catMap[sc.category].push(sc);
+    });
+    const sections = (data.categories || [])
+      .filter(c => (catMap[c.id] || []).length > 0)
+      .map(c => {
+        const list = catMap[c.id];
+        return `
+          <div class="space-y-3">
+            <div class="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1 px-0.5">
+              <div class="flex items-baseline gap-2">
+                <h3 class="text-sm font-bold text-slate-900 dark:text-white tracking-tight">${_rsEscapeHtml(c.name)}</h3>
+                <span class="text-xs font-mono tabular-nums text-slate-400 dark:text-slate-500">${list.length} scans</span>
+              </div>
+              <p class="text-xs text-slate-500 dark:text-slate-400">${_rsEscapeHtml(c.description || '')}</p>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+              ${list.map(_renderScannerCardHtml).join('')}
+            </div>
+          </div>`;
+      });
+    gridEl.innerHTML = sections.join('');
+  } else {
+    const catObj = (data.categories || []).find(c => c.id === cat);
+    const heading = cat === 'FOLLOWING'
+      ? `<div class="px-0.5"><h3 class="text-sm font-bold text-slate-900 dark:text-white">Followed Scans</h3><p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Your saved ready scanners persisted in this browser.</p></div>`
+      : catObj
+        ? `<div class="px-0.5"><h3 class="text-sm font-bold text-slate-900 dark:text-white">${_rsEscapeHtml(catObj.name)}</h3><p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${_rsEscapeHtml(catObj.description || '')}</p></div>`
+        : '';
 
-    const isAbove20 = s.is_above_20 !== undefined ? s.is_above_20 : s.above_20dma;
-    const isAbove50 = s.is_above_50 !== undefined ? s.is_above_50 : s.above_50dma;
-    const isAbove200 = s.is_above_200 !== undefined ? s.is_above_200 : s.above_200dma;
+    gridEl.innerHTML = `
+      <div class="space-y-3">
+        ${heading}
+        <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+          ${filtered.map(_renderScannerCardHtml).join('')}
+        </div>
+      </div>`;
+  }
+}
 
-    const dmaPill = (above, label) => {
-      if (above === undefined || above === null) return '<span class="text-slate-400 font-mono text-[10px]">-</span>';
-      return above
-        ? `<span class="px-1.5 py-0.2 rounded font-bold text-[9px] bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 font-mono">&gt;${label}</span>`
-        : `<span class="px-1.5 py-0.2 rounded font-medium text-[9px] bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500 font-mono">&lt;${label}</span>`;
+window.toggleFollowReadyScan = function (scanId, ev) {
+  if (ev) ev.stopPropagation();
+  if (!scanId) return;
+  if (readyScannersState.followedIds.has(scanId)) {
+    readyScannersState.followedIds.delete(scanId);
+  } else {
+    readyScannersState.followedIds.add(scanId);
+  }
+  _saveFollowedReadyScans();
+  renderReadyCategoryTabs();
+  if (readyScannersState.detail) {
+    _updateDetailActionButtons();
+  } else {
+    renderReadyScannersCatalog();
+  }
+};
+
+window.toggleCombineReadyScan = function (scanId, ev) {
+  if (ev) ev.stopPropagation();
+  if (!scanId) return;
+  const idx = readyScannersState.combineIds.indexOf(scanId);
+  if (idx >= 0) {
+    readyScannersState.combineIds.splice(idx, 1);
+  } else {
+    readyScannersState.combineIds.push(scanId);
+  }
+  renderReadyCombineBar();
+  if (readyScannersState.detail?.mode === 'combined') {
+    if (readyScannersState.combineIds.length === 0) {
+      closeReadyScannerDetail();
+    } else {
+      readyScannersState.detail = { mode: 'combined', scanIds: [...readyScannersState.combineIds] };
+      renderScannersTable();
+    }
+  } else if (readyScannersState.detail) {
+    _updateDetailActionButtons();
+  } else {
+    renderReadyScannersCatalog();
+  }
+};
+
+window.clearCombinedReadyScanners = function () {
+  readyScannersState.combineIds = [];
+  renderReadyCombineBar();
+  if (readyScannersState.detail?.mode === 'combined') {
+    closeReadyScannerDetail();
+  } else {
+    renderReadyScannersCatalog();
+  }
+};
+
+function _mountReadyOverlayCrossFilters() {
+  if (!window.CustomAnalytics) return;
+  window.CustomAnalytics.ensureTaxonomyLoaded(false).then(() => {
+    window.CustomAnalytics.renderCrossFilterBar('rs', 'rsCrossFilterMount', { showCompany: false }, () => {
+      readyScannersState.detailShowAll = false;
+      renderScannersTable();
+    });
+    if (readyScannersState.detail) renderScannersTable();
+  });
+}
+
+window.openReadyScanner = function (scanId) {
+  if (!readyScannersState.data) return;
+  const sc = _rsGetScanById(scanId);
+  if (!sc) return;
+
+  readyScannersState.detail = { mode: 'single', scanId };
+  readyScannersState.detailSearch = '';
+  readyScannersState.detailSector = 'ALL';
+  readyScannersState.detailSegment = 'ALL';
+  readyScannersState.detailStage = 'ALL';
+  readyScannersState.detailShowAll = false;
+  readyScannersState.detailSort = sc.sentiment === 'Bearish' ? 'day_asc' : 'rs_desc';
+  readyScannersState.detailSortCol = sc.sentiment === 'Bearish' ? 'day_pct' : 'rs_rank';
+  readyScannersState.detailSortDir = sc.sentiment === 'Bearish' ? 'asc' : 'desc';
+
+  _resetDetailFilterInputs();
+  _populateDetailSectorDropdown(sc.symbols || []);
+
+  document.getElementById('readyScannersDetailWrap')?.classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+  _mountReadyOverlayCrossFilters();
+  renderReadyWeinsteinStrip();
+  renderScannersTable();
+};
+
+window.openCombinedReadyScanners = function () {
+  if (!readyScannersState.data || !readyScannersState.combineIds.length) return;
+  const ids = [...readyScannersState.combineIds];
+  const syms = _rsComputeCombinedSymbols(ids);
+
+  readyScannersState.detail = { mode: 'combined', scanIds: ids };
+  readyScannersState.detailSearch = '';
+  readyScannersState.detailSector = 'ALL';
+  readyScannersState.detailSegment = 'ALL';
+  readyScannersState.detailStage = 'ALL';
+  readyScannersState.detailSort = 'rs_desc';
+  readyScannersState.detailSortCol = 'rs_rank';
+  readyScannersState.detailSortDir = 'desc';
+  readyScannersState.detailShowAll = false;
+
+  _resetDetailFilterInputs();
+  _populateDetailSectorDropdown(syms);
+
+  document.getElementById('readyScannersDetailWrap')?.classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+  _mountReadyOverlayCrossFilters();
+  renderReadyWeinsteinStrip();
+  renderScannersTable();
+};
+
+window.closeReadyScannerDetail = function () {
+  readyScannersState.detail = null;
+  document.getElementById('readyScannersDetailWrap')?.classList.add('hidden');
+  document.body.style.overflow = '';
+  renderReadyWeinsteinStrip();
+};
+
+window.openReadyScannerStock = function (sym) {
+  window.closeReadyScannerDetail();
+  switchView('stock', sym);
+};
+
+window.sortReadyScannersByColumn = function (colKey) {
+  if (!colKey) return;
+  if (readyScannersState.detailSortCol === colKey) {
+    readyScannersState.detailSortDir = readyScannersState.detailSortDir === 'desc' ? 'asc' : 'desc';
+  } else {
+    readyScannersState.detailSortCol = colKey;
+    readyScannersState.detailSortDir = (colKey === 'symbol' || colKey === 'dist_52w_high' || colKey === 'stage') ? 'asc' : 'desc';
+  }
+  const sortSel = document.getElementById('scannersSortSelect');
+  if (sortSel) {
+    const revMap = {
+      'rs_rank:desc': 'rs_desc',
+      'mcap_cr:desc': 'mcap_desc',
+      'turnover_cr:desc': 'turnover_desc',
+      'day_pct:desc': 'day_desc',
+      'day_pct:asc': 'day_asc',
+      'ret_1m:desc': 'ret1m_desc',
+      'vol_ratio:desc': 'vol_desc',
+      'dist_52w_high:asc': 'high52_asc',
+      'rsi_d:asc': 'rsi_asc',
+      'rsi_d:desc': 'rsi_desc'
     };
+    const matched = revMap[`${readyScannersState.detailSortCol}:${readyScannersState.detailSortDir}`];
+    if (matched) {
+      sortSel.value = matched;
+      readyScannersState.detailSort = matched;
+    }
+  }
+  renderScannersTable();
+};
 
-    const mcapFmt = s.mcap_formatted || (s.mcap_cr ? `₹ ${Math.round(s.mcap_cr).toLocaleString('en-IN')} Cr` : '-');
-    const cmpFmt = s.cmp_formatted || (s.cmp ? `₹ ${s.cmp.toLocaleString('en-IN', { minimumFractionDigits: 1, maximumFractionDigits: 2 })}` : '-');
-    const high52 = s.high52 !== undefined ? s.high52 : s.high_52w;
-    const high52Fmt = high52 ? `₹ ${high52.toLocaleString('en-IN', { minimumFractionDigits: 1, maximumFractionDigits: 2 })}` : '-';
-    const dist = s.pct_from_high52 !== undefined ? s.pct_from_high52 : s.from_52w_high_pct;
-    const distFmt = dist !== undefined ? `${dist >= 0 ? '+' : ''}${dist}%` : '-';
-    const peFmt = s.pe_formatted || (s.pe && s.pe > 0 ? `${s.pe.toFixed(1)}x` : '-');
-    const roeFmt = s.roe_formatted || (s.roe ? `${s.roe.toFixed(1)}%` : '-');
-    const stockSym = s.raw_symbol || s.symbol;
-    const scannerList = s.matched_scanners || (s.matched_scanners_str ? s.matched_scanners_str.split(', ') : []);
+window.toggleFollowActiveDetailScan = function () {
+  if (readyScannersState.detail?.mode === 'single') {
+    toggleFollowReadyScan(readyScannersState.detail.scanId);
+  }
+};
+
+window.toggleCombineActiveDetailScan = function () {
+  if (readyScannersState.detail?.mode === 'single') {
+    toggleCombineReadyScan(readyScannersState.detail.scanId);
+  }
+};
+
+window.showAllReadyScannerRows = function () {
+  readyScannersState.detailShowAll = true;
+  renderScannersTable();
+};
+
+window.switchScannersStrategy = function (strategyId) {
+  if (_rsGetScanById(strategyId)) {
+    openReadyScanner(strategyId);
+  }
+};
+
+function _resetDetailFilterInputs() {
+  const sIn = document.getElementById('scannersSearchInput');
+  const secSel = document.getElementById('scannersSectorSelect');
+  const segSel = document.getElementById('rsDetailSegmentSelect');
+  const stSel = document.getElementById('rsDetailStageSelect');
+  const sortSel = document.getElementById('scannersSortSelect');
+  if (sIn) sIn.value = '';
+  if (secSel) secSel.value = 'ALL';
+  if (segSel) segSel.value = 'ALL';
+  if (stSel) stSel.value = 'ALL';
+  if (sortSel) sortSel.value = readyScannersState.detailSort;
+}
+
+function _populateDetailSectorDropdown(symbols) {
+  const sectorSelect = document.getElementById('scannersSectorSelect');
+  const idx = readyScannersState.data?.stocks_index || {};
+  if (!sectorSelect) return;
+
+  const set = new Set();
+  (symbols || []).forEach(sym => {
+    const sec = idx[sym]?.sector;
+    if (sec && sec !== 'Unclassified') set.add(sec);
+  });
+  const sorted = [...set].sort();
+  sectorSelect.innerHTML = `<option value="ALL">All Sectors</option>` +
+    sorted.map(s => `<option value="${_rsEscapeHtml(s)}">${_rsEscapeHtml(s)}</option>`).join('');
+}
+
+function _updateDetailActionButtons() {
+  const fBtn = document.getElementById('rsDetailFollowBtn');
+  const cBtn = document.getElementById('rsDetailCombineBtn');
+  if (!fBtn || !cBtn) return;
+
+  if (readyScannersState.detail?.mode !== 'single') {
+    fBtn.classList.add('hidden');
+    cBtn.classList.add('hidden');
+    return;
+  }
+  fBtn.classList.remove('hidden');
+  cBtn.classList.remove('hidden');
+
+  const sid = readyScannersState.detail.scanId;
+  const isF = readyScannersState.followedIds.has(sid);
+  const isC = readyScannersState.combineIds.includes(sid);
+
+  fBtn.querySelector('span').textContent = isF ? 'Following' : 'Follow';
+  fBtn.className = isF
+    ? 'px-3 py-1.5 rounded-lg text-xs font-semibold border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap'
+    : 'px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap';
+
+  cBtn.querySelector('span').textContent = isC ? 'In Combine' : 'Combine';
+  cBtn.className = isC
+    ? 'px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-900 dark:border-emerald-400 bg-slate-900 dark:bg-emerald-400 text-white dark:text-slate-950 transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap'
+    : 'px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap';
+}
+
+function renderScannersTable() {
+  const data = readyScannersState.data;
+  const detail = readyScannersState.detail;
+  if (!data || !detail) return;
+
+  const idx = data.stocks_index || {};
+  let rawSyms = [];
+  let title = '';
+  let sentiment = 'Neutral';
+  let desc = '';
+  let formula = '';
+
+  if (detail.mode === 'single') {
+    const sc = _rsGetScanById(detail.scanId);
+    if (!sc) return;
+    rawSyms = sc.symbols || [];
+    title = sc.name;
+    sentiment = sc.sentiment;
+    desc = sc.description;
+    formula = sc.formula;
+  } else {
+    const scans = (detail.scanIds || []).map(id => _rsGetScanById(id)).filter(Boolean);
+    rawSyms = _rsComputeCombinedSymbols(detail.scanIds);
+    title = `Combined (${scans.length} Scans)`;
+    sentiment = scans.every(s => s.sentiment === 'Bullish')
+      ? 'Bullish'
+      : scans.every(s => s.sentiment === 'Bearish') ? 'Bearish' : 'Neutral';
+    desc = scans.map(s => s.name).join(' ∩ ');
+    formula = scans.map(s => `(${s.formula})`).join(' AND ');
+  }
+
+  const titleEl = document.getElementById('rsDetailTitle');
+  const sentEl = document.getElementById('rsDetailSentiment');
+  const metaEl = document.getElementById('rsDetailMatchMeta');
+  const descEl = document.getElementById('rsDetailDesc');
+  const formEl = document.getElementById('rsDetailFormula');
+  if (titleEl) titleEl.textContent = title;
+  if (sentEl) {
+    sentEl.textContent = sentiment;
+    sentEl.className = `text-xs font-semibold ${_rsSentimentTextClass(sentiment)}`;
+  }
+  if (metaEl) metaEl.textContent = `${rawSyms.length.toLocaleString('en-IN')} matched`;
+  if (descEl) descEl.textContent = desc;
+  if (formEl) formEl.textContent = formula;
+  _updateDetailActionButtons();
+
+  let list = rawSyms.map(sym => idx[sym]).filter(Boolean);
+
+  if (readyScannersState.detailSearch) {
+    const q = readyScannersState.detailSearch;
+    list = list.filter(s =>
+      (s.symbol || '').toLowerCase().includes(q) ||
+      (s.company || '').toLowerCase().includes(q) ||
+      (s.sector || '').toLowerCase().includes(q)
+    );
+  }
+  if (readyScannersState.detailSector !== 'ALL') {
+    list = list.filter(s => s.sector === readyScannersState.detailSector);
+  }
+  if (readyScannersState.detailSegment !== 'ALL') {
+    list = list.filter(s => s.segment === readyScannersState.detailSegment);
+  }
+  if (readyScannersState.detailStage !== 'ALL') {
+    const stNum = Number(readyScannersState.detailStage);
+    list = list.filter(s => Number(s.stage) === stNum);
+  }
+  if (window.CustomAnalytics && typeof window.CustomAnalytics.matchesCrossFilter === 'function') {
+    list = list.filter(s => window.CustomAnalytics.matchesCrossFilter('rs', s.symbol, s));
+  }
+
+  const sortCol = readyScannersState.detailSortCol || 'rs_rank';
+  const sortDir = readyScannersState.detailSortDir || 'desc';
+  list.sort((a, b) => {
+    if (sortCol === 'symbol') {
+      const av = String(a.symbol || '');
+      const bv = String(b.symbol || '');
+      return sortDir === 'asc' ? av.localeCompare(bv) : bv.localeCompare(av);
+    }
+    const getVal = (item) => {
+      if (sortCol === 'mcap_cr') {
+        const v = item.mcap_cr ?? window.CustomAnalytics?.getSymbolMeta?.(item.symbol)?.mcap;
+        return (v != null && Number(v) > 0) ? Number(v) : null;
+      }
+      const v = item[sortCol];
+      return (v != null && Number.isFinite(Number(v))) ? Number(v) : null;
+    };
+    const av = getVal(a);
+    const bv = getVal(b);
+    if (av == null && bv == null) return 0;
+    if (av == null) return 1;
+    if (bv == null) return -1;
+    return sortDir === 'asc' ? av - bv : bv - av;
+  });
+
+  document.querySelectorAll('[data-rssort]').forEach(el => {
+    const k = el.getAttribute('data-rssort');
+    el.textContent = k === sortCol ? (sortDir === 'asc' ? '▲' : '▼') : '';
+  });
+
+  readyScannersState.lastFilteredRows = list;
+
+  const badgeEl = document.getElementById('scannersCountBadge');
+  if (badgeEl) badgeEl.textContent = `${list.length.toLocaleString('en-IN')} shown`;
+
+  const tbody = document.getElementById('scannersTableBody');
+  const emptyEl = document.getElementById('scannersEmpty');
+  const moreWrap = document.getElementById('rsDetailMoreWrap');
+  if (!tbody) return;
+
+  if (!list.length) {
+    tbody.innerHTML = '';
+    if (emptyEl) emptyEl.classList.remove('hidden');
+    if (moreWrap) moreWrap.classList.add('hidden');
+    return;
+  }
+  if (emptyEl) emptyEl.classList.add('hidden');
+
+  const limit = readyScannersState.detailShowAll ? list.length : 200;
+  const visible = list.slice(0, limit);
+  if (moreWrap) {
+    if (list.length > limit) {
+      moreWrap.classList.remove('hidden');
+      const btn = moreWrap.querySelector('button');
+      if (btn) btn.textContent = `Show all ${list.length.toLocaleString('en-IN')} matching stocks (showing ${limit})`;
+    } else {
+      moreWrap.classList.add('hidden');
+    }
+  }
+
+  tbody.innerHTML = visible.map(s => {
+    const safeSym = _rsEscapeHtml(s.symbol);
+    const cmpStr = s.cmp != null ? `₹${Number(s.cmp).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—';
+    const mcapVal = s.mcap_cr ?? window.CustomAnalytics?.getSymbolMeta?.(s.symbol)?.mcap;
+    const mcapStr = (mcapVal != null && Number(mcapVal) > 0)
+      ? (Number(mcapVal) >= 100000
+          ? `₹${(Number(mcapVal) / 100000).toFixed(2)}L Cr`
+          : `₹${Math.round(Number(mcapVal)).toLocaleString('en-IN')} Cr`)
+      : '—';
+    const turnStr = s.turnover_cr != null ? `₹${Number(s.turnover_cr).toLocaleString('en-IN', { maximumFractionDigits: 1 })} Cr` : '—';
+    const distStr = s.dist_52w_high != null ? `-${Number(s.dist_52w_high).toFixed(1)}%` : '—';
+    const volStr = s.vol_ratio != null ? `${Number(s.vol_ratio).toFixed(2)}x` : '—';
+    const rsiDStr = s.rsi_d != null ? Number(s.rsi_d).toFixed(1) : '—';
+    const rsiWStr = s.rsi_w != null ? Number(s.rsi_w).toFixed(1) : '—';
+    const rsStr = s.rs_rank != null ? Math.round(Number(s.rs_rank)) : '—';
+    const secDisplay = s.custom_sector && !s.custom_sector.startsWith('Not Classified') && s.custom_sector !== 'Unclassified'
+      ? s.custom_sector
+      : (s.sector && s.sector !== 'Unclassified' ? s.sector : null);
+    const sectorLine = [secDisplay, s.segment === 'SME' ? 'SME' : null].filter(Boolean).join(' · ');
 
     return `
       <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
-        <td class="py-2.5 px-4 font-sans">
-          <div class="flex items-center gap-2">
-            <button onclick="switchView('stock', '${stockSym}')" class="font-bold text-xs text-blue-600 dark:text-blue-400 hover:underline text-left cursor-pointer">
-              ${s.symbol}
-            </button>
-            <span class="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[150px] sm:max-w-[200px]">${s.name || s.company || ''}</span>
-          </div>
-          <div class="flex items-center gap-1.5 mt-0.5 text-[10px] text-slate-400">
-            <span class="px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold">${s.sector || 'Equities'}</span>
-            <span>•</span>
-            <span class="font-medium text-slate-500">${mcapFmt}</span>
-          </div>
+        <td class="py-2.5 px-4 max-w-[260px]">
+          <button type="button" onclick="openReadyScannerStock('${safeSym}')"
+            class="font-semibold text-xs text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 text-left cursor-pointer block truncate max-w-full">
+            ${safeSym}
+          </button>
+          <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${_rsEscapeHtml(s.company || '')}</div>
+          ${sectorLine ? `<div class="text-[10px] text-slate-400 dark:text-slate-500 truncate mt-0.5">${_rsEscapeHtml(sectorLine)}</div>` : ''}
         </td>
-        <td class="py-2.5 px-3 text-right">
-          <div class="font-black text-xs text-slate-900 dark:text-white font-mono tabular-nums">${cmpFmt}</div>
-          <div class="mt-0.5">
-            <span class="inline-block px-1.5 py-0.2 rounded font-bold text-[10px] ${dayClass}">
-              ${isGainer ? '+' : ''}${(s.day_pct || 0).toFixed(2)}%
-            </span>
-          </div>
+        <td class="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+          <div class="text-xs font-semibold text-slate-900 dark:text-slate-100">${cmpStr}</div>
+          <div class="text-[11px] ${_rsPctColorClass(s.day_pct)}">${_rsFormatPct(s.day_pct)}</div>
         </td>
-        <td class="py-2.5 px-3 text-center space-y-1">
-          <div class="inline-flex items-center gap-1 justify-center">
-            ${dmaPill(isAbove20, '20')}
-            ${dmaPill(isAbove50, '50')}
-            ${dmaPill(isAbove200, '200')}
-          </div>
-          <div class="text-[10px] font-mono ${dist > -5 ? 'text-emerald-600 dark:text-emerald-400 font-bold' : 'text-slate-400'}">
-            ${distFmt} from 52W H (${high52Fmt})
-          </div>
+        <td class="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+          <div class="text-[11px] ${_rsPctColorClass(s.ret_1w)}">${_rsFormatPct(s.ret_1w)}</div>
+          <div class="text-[11px] ${_rsPctColorClass(s.ret_1m)}">${_rsFormatPct(s.ret_1m)}</div>
         </td>
-        <td class="py-2.5 px-3 text-left">
-          <div class="flex items-center gap-1 flex-wrap max-w-[220px]">
-            ${(s.match_count || 0) > 0 ? `
-              <span class="px-1.5 py-0.2 rounded font-mono font-bold text-[9px] bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30 whitespace-nowrap">
-                ★ ${s.match_count} Hits
-              </span>
-            ` : ''}
-            ${renderScannerBadgePills(scannerList)}
-          </div>
+        <td class="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-300">
+          ${mcapStr}
         </td>
-        <td class="py-2.5 px-3 text-right font-mono text-xs space-y-0.5">
-          <div><span class="text-[10px] text-slate-400 font-sans">P/E:</span> <span class="font-bold text-slate-800 dark:text-slate-200">${peFmt}</span></div>
-          <div><span class="text-[10px] text-slate-400 font-sans">ROE:</span> <span class="font-semibold text-slate-600 dark:text-slate-300">${roeFmt}</span></div>
+        <td class="py-2.5 px-3 text-right font-mono tabular-nums font-semibold ${Number(s.rs_rank) >= 80 ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-700 dark:text-slate-300'}">
+          ${rsStr}
         </td>
-        <td class="py-2.5 px-4 text-center">
-          <button onclick="switchView('stock', '${stockSym}')" class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:hover:bg-blue-900/80 dark:text-blue-300 font-bold text-xs transition-colors cursor-pointer inline-flex items-center gap-1 font-sans shadow-2xs">
-            <span>Analyze</span>
-            <i data-lucide="arrow-right" class="w-3 h-3"></i>
+        <td class="py-2.5 px-3 text-left font-mono tabular-nums whitespace-nowrap">
+          <span class="text-xs ${_rsStageTextClass(s.stage)}">${_rsEscapeHtml(s.stage_transition || `S${s.stage || '-'}`)}</span>
+        </td>
+        <td class="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-300">
+          ${rsiDStr} <span class="text-slate-400">/</span> ${rsiWStr}
+        </td>
+        <td class="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap ${Number(s.vol_ratio) >= 1.5 ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : 'text-slate-600 dark:text-slate-400'}">
+          ${volStr}
+        </td>
+        <td class="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap ${Number(s.dist_52w_high) <= 5 ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : 'text-slate-600 dark:text-slate-400'}">
+          ${distStr}
+        </td>
+        <td class="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap text-slate-600 dark:text-slate-300">
+          ${turnStr}
+        </td>
+        <td class="py-2.5 px-4 text-right whitespace-nowrap">
+          <button type="button" onclick="openReadyScannerStock('${safeSym}')"
+            class="px-2.5 py-1 rounded-md text-[11px] font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer">
+            Open
           </button>
         </td>
-      </tr>
-    `;
+      </tr>`;
   }).join('');
 
-  refreshLucideIcons();
+  if (typeof refreshLucideIcons === 'function') refreshLucideIcons();
 }
 
 window.exportScannersCsv = function () {
-  const data = state.breadth.data;
-  if (!data || !data.scanners) return;
+  const rowsData = readyScannersState.lastFilteredRows || [];
+  if (!rowsData.length) return;
 
-  const strategyId = state.scanners.activeStrategy || 'all_universe';
-  const sc = data.scanners[strategyId] || { name: 'Curated Strategy', items: [] };
-  const items = sc.items || [];
+  const esc = (v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+  const headers = [
+    'Symbol', 'Company', 'Custom Sector', 'Sub-Sector', 'Segment', 'MCap (Cr)', 'CMP', '1D %', '1W %', '1M %', '3M %',
+    'RS Rank', 'Weinstein Stage', 'Daily RSI', 'Weekly RSI', 'Vol Ratio',
+    'Dist from 52W High %', '20D Turnover (Cr)'
+  ];
+  const lines = [headers.join(',')];
+  rowsData.forEach(s => {
+    lines.push([
+      esc(s.symbol), esc(s.company), esc(s.custom_sector || s.sector), esc(s.custom_subsector || ''), esc(s.segment),
+      s.mcap_cr ?? '', s.cmp ?? '', s.day_pct ?? '', s.ret_1w ?? '', s.ret_1m ?? '', s.ret_3m ?? '',
+      s.rs_rank ?? '', esc(s.stage_transition || `S${s.stage || ''}`),
+      s.rsi_d ?? '', s.rsi_w ?? '', s.vol_ratio ?? '', s.dist_52w_high ?? '', s.turnover_cr ?? ''
+    ].join(','));
+  });
 
-  if (items.length === 0) {
-    alert('No items to export for this scanner.');
-    return;
-  }
-
-  const headers = ['Symbol', 'Company Name', 'Sector', 'Market Cap (Cr)', 'CMP (Rs)', 'Day Change %', 'Above 20 EMA', 'Above 50 EMA', 'Above 200 EMA', '52W High', '% From 52W High', 'P/E', 'ROE'];
-  const rows = items.map(s => [
-    `"${s.symbol}"`,
-    `"${(s.name || s.company || '').replace(/"/g, '""')}"`,
-    `"${s.sector || ''}"`,
-    s.mcap_cr || '',
-    s.cmp || '',
-    s.day_pct || '',
-    s.is_above_20 ? 'Yes' : 'No',
-    s.is_above_50 ? 'Yes' : 'No',
-    s.is_above_200 ? 'Yes' : 'No',
-    s.high52 || '',
-    s.pct_from_high52 || '',
-    s.pe || '',
-    s.roe || ''
-  ]);
-
-  const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
-  const encodedUri = encodeURI(csvContent);
+  const slug = readyScannersState.detail?.mode === 'single'
+    ? readyScannersState.detail.scanId
+    : `combined_${(readyScannersState.detail?.scanIds || []).length}_scans`;
+  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
-  link.setAttribute('href', encodedUri);
-  link.setAttribute('download', `Scanner_${strategyId}_${new Date().toISOString().slice(0, 10)}.csv`);
+  link.href = url;
+  link.download = `ready_scanner_${slug}_${new Date().toISOString().slice(0, 10)}.csv`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 };
 
 window.exportAtlasToCsv = window.exportAtlasCsv;
@@ -22971,7 +24354,7 @@ async function loadAtlasAnalyticsView(forceRefresh = false) {
 
   try {
     const qParams = new URLSearchParams();
-    const universe = window.appState?.activeUniverse || state.activeUniverse || 'ALL_NSE_EQ';
+    const universe = window.appState?.activeUniverse || state.activeUniverse || 'ALL_NSE_PLUS_SME';
     qParams.set('universe', universe);
     if (forceRefresh) {
       qParams.set('force_refresh', 'true');
@@ -23448,7 +24831,7 @@ async function renderAtlasSectorRankLineChart() {
     _sectorLineChartAbort = new AbortController();
     try {
       const url = `/api/breadth/sector-ema-timeseries?ema=${encodeURIComponent(currentFilter)}&weeks=${weeks}`;
-      const fetched = await TerminalCache.fetchCachedJson(`sector_ema_ts:${cacheKey}`, url, {
+      const fetched = await TerminalCache.fetchCachedJson(`sector_ema_ts_v4:${cacheKey}`, url, {
         signal: _sectorLineChartAbort.signal,
         isValid: (d) => Boolean(d && Array.isArray(d.series) && d.series.length > 0),
         onCached: (cached) => {
@@ -25167,7 +26550,7 @@ function renderOverviewRsiWidget(rsi) {
 }
 
 async function loadRsiData(force = false) {
-  const universe = window.appState?.activeUniverse || state.activeUniverse || 'ALL_NSE_EQ';
+  const universe = window.appState?.activeUniverse || state.activeUniverse || 'ALL_NSE_PLUS_SME';
   const url = `/api/rsi/summary?universe=${encodeURIComponent(universe)}${force ? '&force_refresh=true' : ''}`;
 
   const applyRsiData = (data) => {
@@ -25181,7 +26564,7 @@ async function loadRsiData(force = false) {
   if (state.rsi.data && !state.rsi.data.empty && state.rsi.data.summary && (state.rsi.data.stocks || []).length > 0 && !force) {
     renderRsiDashboard();
     // Silent ETag/304 revalidation in background
-    TerminalCache.fetchCachedJson(`rsi:${universe}`, url, {
+    TerminalCache.fetchCachedJson(`rsi_v4:${universe}`, url, {
       forceRefresh: false,
       isValid: (d) => Boolean(d && !d.empty && d.summary && (d.stocks || []).length > 0),
       onFresh: (fresh) => {
@@ -25199,7 +26582,7 @@ async function loadRsiData(force = false) {
   }
 
   try {
-    const data = await TerminalCache.fetchCachedJson(`rsi:${universe}`, url, {
+    const data = await TerminalCache.fetchCachedJson(`rsi_v4:${universe}`, url, {
       forceRefresh: force,
       isValid: (d) => Boolean(d && !d.empty && d.summary && (d.stocks || []).length > 0),
       onCached: applyRsiData,
@@ -25304,6 +26687,39 @@ function renderRsiDashboard() {
     });
   }
 
+  // Populate Custom Sector Select dropdown & Overview Strip
+  const csSelect = document.getElementById('rsiCustomSectorFilter');
+  if (csSelect && csSelect.options.length <= 1 && Array.isArray(data.custom_sectors)) {
+    data.custom_sectors.forEach(csName => {
+      if (!csName) return;
+      const opt = document.createElement('option');
+      opt.value = csName;
+      opt.textContent = csName;
+      csSelect.appendChild(opt);
+    });
+  }
+  const ovStage2El = document.getElementById('rsiOvStage2Count');
+  const ovTopCsEl = document.getElementById('rsiOvTopCustomSector');
+  if (ovStage2El && Array.isArray(data.stocks)) {
+    const s2 = data.stocks.filter(st => Number(st.weinstein_stage) === 2).length;
+    ovStage2El.textContent = s2 > 0 ? `${s2.toLocaleString('en-IN')} equities` : 'Warm Ready Scanners';
+  }
+  if (ovTopCsEl && Array.isArray(data.stocks)) {
+    const csMap = {};
+    data.stocks.forEach(st => {
+      const cs = st.custom_sector;
+      if (!cs || cs === 'Unclassified' || cs.startsWith('Not Classified')) return;
+      if (!csMap[cs]) csMap[cs] = { sum: 0, cnt: 0 };
+      csMap[cs].sum += Number(st.rsi_14 || 0);
+      csMap[cs].cnt += 1;
+    });
+    const best = Object.entries(csMap)
+      .filter(([, v]) => v.cnt >= 5)
+      .map(([k, v]) => [k, v.sum / v.cnt])
+      .sort((a, b) => b[1] - a[1])[0];
+    ovTopCsEl.textContent = best ? `${best[0]} (Avg RSI ${best[1].toFixed(1)})` : '—';
+  }
+
   // 2. Render Sector Momentum Visualizer (Quadrant Matrix or Trajectory Line Chart)
   renderRsiSectorVisualizer();
 
@@ -25311,6 +26727,24 @@ function renderRsiDashboard() {
   state.rsi.displayLimit = 250;
   filterAndRenderRsiStockTable();
 }
+
+window.handleRsiCustomSectorSelect = function (val) {
+  if (!state.rsi) state.rsi = {};
+  state.rsi.customSectorFilter = val || 'ALL';
+  filterAndRenderRsiStockTable();
+};
+
+window.toggleRsiStage2Filter = function () {
+  if (!state.rsi) state.rsi = {};
+  state.rsi.stage2Only = !state.rsi.stage2Only;
+  const btn = document.getElementById('rsiStage2Toggle');
+  if (btn) {
+    btn.className = state.rsi.stage2Only
+      ? 'py-1.5 px-3 text-xs font-bold rounded-xl border border-emerald-600 bg-emerald-600 text-white transition-colors cursor-pointer whitespace-nowrap'
+      : 'py-1.5 px-3 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer whitespace-nowrap';
+  }
+  filterAndRenderRsiStockTable();
+};
 
 function renderRsiSectorHeatmap() {
   // Removed per user request (cards below RSI graph removed in favor of chart + full Equities RSI Screener)
@@ -25331,12 +26765,18 @@ function filterAndRenderRsiStockTable() {
 
   const cat = state.rsi.categoryFilter;
   const sec = state.rsi.sectorFilter;
+  const customSec = state.rsi.customSectorFilter || 'ALL';
+  const stage2Only = Boolean(state.rsi.stage2Only);
   const query = (state.rsi.search || '').trim().toLowerCase();
   const benchRsi = data.benchmark?.rsi_14 || 66.8;
 
   let filtered = data.stocks.filter(stock => {
-    // Sector filter
+    // Index Sector filter
     if (sec !== 'ALL' && stock.sector !== sec) return false;
+    // Custom Sector filter
+    if (customSec !== 'ALL' && stock.custom_sector !== customSec) return false;
+    // Stan Weinstein Stage 2 filter
+    if (stage2Only && Number(stock.weinstein_stage) !== 2) return false;
 
     // Search query
     if (query) {
@@ -25599,15 +27039,16 @@ window.setRsiRadarModel = function (modelKey) {
 
 window.setRsiRadarTimeframe = function (tfKey) {
   if (!state.rsi) state.rsi = {};
-  const normKey = tfKey.toUpperCase();
+  const tfs = ['5D', '10D', '10W', '20W', '40W'];
+  const requested = String(tfKey || '10W').toUpperCase();
+  const normKey = tfs.includes(requested) ? requested : '10W';
   state.rsi.timeframe = normKey;
   state.rsi.quadrantLookback = normKey;
 
-  const tfs = ['10D', '20D', '40D', '10W', '20W', '40W'];
   tfs.forEach(tf => {
     const btn = document.getElementById(`rsiTfBtn-${tf}`);
     if (btn) {
-      if (tf.toUpperCase() === normKey) {
+      if (tf === normKey) {
         btn.className = 'rsi-tf-pill px-2 py-0.5 rounded text-[11px] font-bold bg-amber-500 text-white cursor-pointer transition-all';
       } else {
         btn.className = 'rsi-tf-pill px-2 py-0.5 rounded text-[11px] font-medium text-slate-400 hover:text-amber-400 cursor-pointer transition-all';
@@ -26314,6 +27755,16 @@ window.clearRsiQuadrantSector = function () {
 };
 
 window.resetRsiSectorChartAndFilters = function () {
+  if (state.rsi) {
+    state.rsi.customSectorFilter = 'ALL';
+    state.rsi.stage2Only = false;
+  }
+  const csEl = document.getElementById('rsiCustomSectorFilter');
+  if (csEl) csEl.value = 'ALL';
+  const s2Btn = document.getElementById('rsiStage2Toggle');
+  if (s2Btn) {
+    s2Btn.className = 'py-1.5 px-3 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer whitespace-nowrap';
+  }
   window.clearRsiQuadrantSector();
   window.resetRsiQuadrantSliders();
   if (typeof closeUniversalDrawer === 'function') closeUniversalDrawer();

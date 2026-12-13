@@ -4,7 +4,7 @@ Supports:
   1. JdK Relative Rotation Graph (RRG) - RS-Ratio vs RS-Momentum (Center: 100, 100)
   2. Volatility / Risk-Adjusted Alpha - Information Ratio vs Momentum Acceleration (Center: 0, 0)
   3. Market Breadth vs Momentum - % > 50D/20W EMA vs 3-EMA Welles Wilder RSI (Center: 50, 50)
-Across Multi-Timeframes: 10D, 20D, 40D, 10W, 20W, 40W with authentic Weekly Friday (W-FRI) resampling
+Across Multi-Timeframes: 5D, 10D, 10W, 20W, 40W with authentic Weekly Friday (W-FRI) resampling
 and 6-period tapered comet trails.
 """
 
@@ -28,7 +28,7 @@ logger = logging.getLogger("rsi_service")
 _RSI_CACHE: Dict[str, Any] = {"data": None, "time": 0}
 _RSI_LOCK = threading.Lock()
 RSI_CACHE_TTL = 90  # 90 seconds in-memory cache during market hours
-_RSI_SCHEMA_VERSION = 3
+_RSI_SCHEMA_VERSION = 4
 
 
 def _is_syncing() -> bool:
@@ -47,7 +47,7 @@ def _empty_rsi_payload(universe: str, benchmark: Dict[str, Any], message: str) -
         "sectors": [],
         "stocks": [],
         "models": {},
-        "timeframes": ["10D", "20D", "40D", "10W", "20W", "40W"],
+        "timeframes": ["5D", "10D", "10W", "20W", "40W"],
         "universe": universe,
         "syncing": _is_syncing(),
         "empty": True,
@@ -226,12 +226,11 @@ def _load_benchmark_rsi() -> Dict[str, Any]:
 # ==========================================
 
 TIMEFRAME_CONFIG = {
-    "10D": {"is_weekly": False, "ema_short": 5,  "ema_long": 15, "z_window": 20, "mom_lookback": 2, "window_w": 10, "span_ema": 50},
-    "20D": {"is_weekly": False, "ema_short": 10, "ema_long": 25, "z_window": 40, "mom_lookback": 3, "window_w": 20, "span_ema": 50},
-    "40D": {"is_weekly": False, "ema_short": 15, "ema_long": 40, "z_window": 60, "mom_lookback": 5, "window_w": 40, "span_ema": 50},
-    "10W": {"is_weekly": True,  "ema_short": 8,  "ema_long": 20, "z_window": 26, "mom_lookback": 1, "window_w": 10, "span_ema": 20},
+    "5D":  {"is_weekly": False, "ema_short": 3,  "ema_long": 8,  "z_window": 12, "mom_lookback": 1, "window_w": 5,  "span_ema": 10},
+    "10D": {"is_weekly": False, "ema_short": 5,  "ema_long": 15, "z_window": 20, "mom_lookback": 2, "window_w": 10, "span_ema": 20},
+    "10W": {"is_weekly": True,  "ema_short": 8,  "ema_long": 20, "z_window": 26, "mom_lookback": 1, "window_w": 10, "span_ema": 10},
     "20W": {"is_weekly": True,  "ema_short": 10, "ema_long": 26, "z_window": 35, "mom_lookback": 2, "window_w": 20, "span_ema": 20},
-    "40W": {"is_weekly": True,  "ema_short": 12, "ema_long": 35, "z_window": 45, "mom_lookback": 3, "window_w": 40, "span_ema": 20},
+    "40W": {"is_weekly": True,  "ema_short": 12, "ema_long": 35, "z_window": 45, "mom_lookback": 3, "window_w": 40, "span_ema": 40},
 }
 
 
@@ -240,7 +239,7 @@ def _calc_rrg_series(p_series: pd.Series, bm_series: pd.Series, ema_short: int, 
     Mode 1: JdK Relative Rotation Graph (RRG).
     - RS-Line = 100 * (P / P_benchmark)
     - Trend = EMA_short(RS_Line) / EMA_long(RS_Line)
-    - RS-Ratio = 100 + ((Trend - mean_Z(Trend)) / std_Z(Trend)) (min_periods=10)
+    - RS-Ratio = 100 + ((Trend - mean_Z(Trend)) / std_Z(Trend))
     - RS-Momentum = 100 + ((Mom - mean_Z(Mom)) / std_Z(Mom))
     """
     rs_line = 100.0 * (p_series / bm_series.replace(0, 1e-9))
@@ -248,13 +247,14 @@ def _calc_rrg_series(p_series: pd.Series, bm_series: pd.Series, ema_short: int, 
     ema_l = rs_line.ewm(span=ema_long, adjust=False).mean()
     trend = ema_s / ema_l.replace(0, 1e-9)
 
-    roll_m_t = trend.rolling(window=z_window, min_periods=10).mean()
-    roll_s_t = trend.rolling(window=z_window, min_periods=10).std().replace(0, 1e-9)
+    mp = min(10, max(5, z_window // 2))
+    roll_m_t = trend.rolling(window=z_window, min_periods=mp).mean()
+    roll_s_t = trend.rolling(window=z_window, min_periods=mp).std().replace(0, 1e-9)
     rs_ratio = 100.0 + ((trend - roll_m_t) / roll_s_t)
 
     mom = rs_ratio / rs_ratio.shift(mom_lookback).replace(0, 1e-9)
-    roll_m_m = mom.rolling(window=z_window, min_periods=10).mean()
-    roll_s_m = mom.rolling(window=z_window, min_periods=10).std().replace(0, 1e-9)
+    roll_m_m = mom.rolling(window=z_window, min_periods=mp).mean()
+    roll_s_m = mom.rolling(window=z_window, min_periods=mp).std().replace(0, 1e-9)
     rs_momentum = 100.0 + ((mom - roll_m_m) / roll_s_m)
 
     return rs_ratio.fillna(100.0), rs_momentum.fillna(100.0)
@@ -312,12 +312,12 @@ def _classify_quadrant(x: float, y: float, cx: float, cy: float):
         return "Weakening", "COOLING OFF", "amber"
 
 
-def calculate_rsi_analytics(universe: str = "ALL_NSE_EQ") -> Dict[str, Any]:
+def calculate_rsi_analytics(universe: str = "ALL_NSE_PLUS_SME") -> Dict[str, Any]:
     """
     Builds the complete multi-mode institutional analytics matrix:
     - 18 Equal-Weighted Sector Price Indices
     - 3 Analytical Models (jdk_rrg, vol_adjusted, breadth_momentum)
-    - 6 Timeframes (10D, 20D, 40D, 10W, 20W, 40W)
+    - 5 Timeframes (5D, 10D, 10W, 20W, 40W)
     - 6-period comet trails for sectors and constituent drilldowns
     """
     benchmark = _load_benchmark_rsi()
@@ -495,9 +495,9 @@ def calculate_rsi_analytics(universe: str = "ALL_NSE_EQ") -> Dict[str, Any]:
             "model": "breadth_momentum",
             "label": "Breadth vs. Momentum",
             "center": {"x": 50.0, "y": 50.0},
-            "x_label": "Internal Sector Breadth (% > 50D/20W EMA) →",
+            "x_label": "Internal Sector Breadth (% > Timeframe EMA) →",
             "y_label": "Smoothed Momentum (3-EMA Wilder RSI) →",
-            "description": "Constituent breadth participation (% of stocks trading above medium-term trendline) vs 3-period smoothed Welles Wilder RSI momentum."
+            "description": "Constituent breadth participation (% of stocks trading above the active timeframe EMA: 10D/20D/10W/20W/40W) vs 3-period smoothed Welles Wilder RSI momentum."
         }
     }
 
@@ -611,12 +611,13 @@ def calculate_rsi_analytics(universe: str = "ALL_NSE_EQ") -> Dict[str, Any]:
                         ema_s_df = rs_df.ewm(span=es, adjust=False).mean()
                         ema_l_df = rs_df.ewm(span=el, adjust=False).mean().replace(0, 1e-9)
                         trend_df = ema_s_df / ema_l_df
-                        rm_t = trend_df.rolling(window=zw, min_periods=10).mean()
-                        rs_t = trend_df.rolling(window=zw, min_periods=10).std().replace(0, 1e-9)
+                        mp_z = min(10, max(5, zw // 2))
+                        rm_t = trend_df.rolling(window=zw, min_periods=mp_z).mean()
+                        rs_t = trend_df.rolling(window=zw, min_periods=mp_z).std().replace(0, 1e-9)
                         sx_df = (100.0 + ((trend_df - rm_t) / rs_t)).fillna(100.0)
                         mom_df = sx_df / sx_df.shift(ml).replace(0, 1e-9)
-                        rm_m = mom_df.rolling(window=zw, min_periods=10).mean()
-                        rs_m = mom_df.rolling(window=zw, min_periods=10).std().replace(0, 1e-9)
+                        rm_m = mom_df.rolling(window=zw, min_periods=mp_z).mean()
+                        rs_m = mom_df.rolling(window=zw, min_periods=mp_z).std().replace(0, 1e-9)
                         sy_df = (100.0 + ((mom_df - rm_m) / rs_m)).fillna(100.0)
                     elif mode_key == "vol_adjusted":
                         ret_p_df = sub_df.pct_change(fill_method=None)
@@ -803,7 +804,7 @@ def clear_rsi_cache():
         pass
 
 
-def get_rsi_summary(force_refresh: bool = False, universe: str = "ALL_NSE_EQ") -> Dict[str, Any]:
+def get_rsi_summary(force_refresh: bool = False, universe: str = "ALL_NSE_PLUS_SME") -> Dict[str, Any]:
     """Returns cached or freshly computed RSI relative strength payload with off-market disk caching."""
     now = time.time()
     try:

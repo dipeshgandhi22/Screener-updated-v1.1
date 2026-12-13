@@ -354,7 +354,7 @@ def clear_atlas_cache():
         pass
 
 
-def get_atlas_analytics_data(force_refresh: bool = False, universe: str = "ALL_NSE_EQ") -> Dict[str, Any]:
+def get_atlas_analytics_data(force_refresh: bool = False, universe: str = "ALL_NSE_PLUS_SME") -> Dict[str, Any]:
     """Generates authentic quantitative dataset for the Atlas Analytics dashboard."""
     global _ATLAS_CACHE
     now = datetime.now().timestamp()
@@ -1040,11 +1040,11 @@ def _compute_atlas_analytics_data(universe: str, current_version: int, disk_cach
     acc_stocks = [s for s in active_stocks if s.get("in_accumulation_zone")]
     sm_stocks = [s for s in active_stocks if s.get("has_smart_money")]
     kpi_stocks = {
-        "highs_52w": stocks_high_52w[:250],
-        "lows_52w": stocks_low_52w[:250],
-        "volume_surge": stocks_vol_surge[:250],
-        "accumulation_zone": acc_stocks[:250],
-        "smart_money": sm_stocks[:250],
+        "highs_52w": stocks_high_52w,
+        "lows_52w": stocks_low_52w,
+        "volume_surge": stocks_vol_surge,
+        "accumulation_zone": acc_stocks,
+        "smart_money": sm_stocks,
         "investor_focus": [],
         "max_matched_stocks": []
     }
@@ -1207,10 +1207,10 @@ def _compute_atlas_analytics_data(universe: str, current_version: int, disk_cach
         reverse=True
     )[:50]
 
-    # G. Cap-Wise Breakouts (Above 20 DMA, top 200 per tier for crisp wire size)
-    large_cap_breakouts = sorted([s for s in large_stocks if s["above_20"]], key=lambda x: float(x.get("day_pct") or 0.0), reverse=True)[:200]
-    mid_cap_breakouts = sorted([s for s in mid_stocks if s["above_20"]], key=lambda x: float(x.get("day_pct") or 0.0), reverse=True)[:200]
-    small_cap_breakouts = sorted([s for s in small_stocks if s["above_20"]], key=lambda x: float(x.get("day_pct") or 0.0), reverse=True)[:200]
+    # G. Cap-Wise Breakouts (Above 20 DMA across full universe)
+    large_cap_breakouts = sorted([s for s in large_stocks if s["above_20"]], key=lambda x: float(x.get("day_pct") or 0.0), reverse=True)
+    mid_cap_breakouts = sorted([s for s in mid_stocks if s["above_20"]], key=lambda x: float(x.get("day_pct") or 0.0), reverse=True)
+    small_cap_breakouts = sorted([s for s in small_stocks if s["above_20"]], key=lambda x: float(x.get("day_pct") or 0.0), reverse=True)
 
     # Symbol sets for scanner matching
     promoter_syms = {x["symbol"] for x in promoters_increasing}
@@ -1270,9 +1270,9 @@ def _compute_atlas_analytics_data(universe: str, current_version: int, disk_cach
         ),
         reverse=True
     )
-    max_matched_stocks_top50 = scored_stocks[:50]
-    kpi_stocks["investor_focus"] = max_matched_stocks_top50
-    kpi_stocks["max_matched_stocks"] = max_matched_stocks_top50
+    max_matched_stocks_top = [s for s in scored_stocks if int(s.get("match_count") or 0) >= 3][:250] or scored_stocks[:100]
+    kpi_stocks["investor_focus"] = max_matched_stocks_top
+    kpi_stocks["max_matched_stocks"] = max_matched_stocks_top
 
     payload = {
         "macro_kpis": macro_kpis,
@@ -1312,14 +1312,14 @@ def _compute_atlas_analytics_data(universe: str, current_version: int, disk_cach
             "small_cap": small_cap_breakouts
         },
         "quant_models": {
-            "max_matched_stocks": max_matched_stocks_top50,
-            "investor_focus": max_matched_stocks_top50,
+            "max_matched_stocks": max_matched_stocks_top,
+            "investor_focus": max_matched_stocks_top,
             "investor_accumulation": kpi_stocks["accumulation_zone"],
-            "float_absorption": float_absorption_list[:200],
-            "minervini": minervini_list[:250],
-            "high_52w": high_52w_list[:250],
-            "surge_5x3_weekly": surge_5x3_weekly[:200],
-            "surge_5x3_daily": surge_5x3_daily[:200],
+            "float_absorption": float_absorption_list,
+            "minervini": minervini_list,
+            "high_52w": high_52w_list,
+            "surge_5x3_weekly": surge_5x3_weekly,
+            "surge_5x3_daily": surge_5x3_daily,
             "return_leaders": return_leaders
         },
         "return_leaders": return_leaders,

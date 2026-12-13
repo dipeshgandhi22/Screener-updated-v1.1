@@ -189,6 +189,16 @@ def init_db():
                 updated_at TEXT NOT NULL
             )
         """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS corporate_actions_log (
+                symbol TEXT NOT NULL,
+                ex_date TEXT NOT NULL,
+                factor REAL NOT NULL,
+                source TEXT NOT NULL,
+                applied_at TEXT NOT NULL,
+                PRIMARY KEY (symbol, ex_date)
+            )
+        """)
         conn.commit()
 
 
@@ -529,6 +539,413 @@ def upsert_daily_bars(bars_data: List[Dict[str, Any]]):
                 volume = excluded.volume
         """, bars_data)
         conn.commit()
+
+
+# ============================================================================
+# CORPORATE ACTION (SPLIT / BONUS / CONSOLIDATION / DEMERGER) BACK-ADJUSTMENT
+# ============================================================================
+_COMMON_CA_FACTORS = (
+    # Forward splits & bonus ratios (price divides by factor, volume multiplies by factor)
+    1.25,        # 1:4 bonus
+    4.0 / 3.0,   # 1:3 bonus
+    1.5,         # 1:2 bonus
+    5.0 / 3.0,   # 2:3 bonus
+    2.0,         # 2:1 split or 1:1 bonus
+    2.5,         # 3:2 bonus or 5:2 split
+    3.0,         # 3:1 split or 2:1 bonus
+    4.0,         # 4:1 split or 3:1 bonus
+    5.0,         # 5:1 split or 4:1 bonus
+    6.0,         # 6:1 split
+    7.0,         # 7:1 split
+    8.0,         # 8:1 split
+    10.0,        # 10:1 split
+    12.0,        # 12:1 split
+    15.0,        # 15:1 split
+    20.0,        # 20:1 split
+    # Reverse splits / consolidations (price divides by factor < 1 -> increases)
+    0.5,         # 1:2 consolidation
+    1.0 / 3.0,   # 1:3 consolidation
+    0.25,        # 1:4 consolidation
+    0.2,         # 1:5 consolidation
+    0.1,         # 1:10 consolidation
+    0.05,        # 1:20 consolidation
+)
+
+
+def _snap_corporate_action_factor(raw_ratio: float, tolerance: float = 0.055) -> Tuple[float, bool]:
+    """
+    Snaps an observed overnight corporate-action price ratio (prev_close / cur_open)
+    to the closest standard split/bonus/consolidation multiplier if within tolerance.
+    Returns (factor, was_snapped). Non-standard ratios (e.g. demergers like VEDL)
+    keep the exact opening adjustment factor.
+    """
+    if raw_ratio <= 0:
+        return 1.0, False
+    best_factor = None
+    best_err = 1e9
+    for cand in _COMMON_CA_FACTORS:
+        err = abs(raw_ratio - cand) / cand
+        if err < best_err:
+            best_err = err
+            best_factor = cand
+    if best_factor is not None and best_err <= tolerance:
+        return float(best_factor), True
+    return round(float(raw_ratio), 6), False
+
+
+def _is_etf_or_index_symbol(symbol: str) -> bool:
+    """Returns True for benchmark indices (^...) or ETFs/mutual-fund units that should not be gap-adjusted."""
+    s = (symbol or "").strip().upper()
+    if not s or s.startswith("^"):
+        return True
+    base = s.replace(".NS", "").replace(".BO", "")
+    try:
+        import db as _db
+        if _db.is_etf_or_fund(base):
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def adjust_ohlcv_dataframe_for_splits(
+    df: pd.DataFrame,
+    symbol: str = "",
+) -> Tuple[pd.DataFrame, List[Dict[str, Any]]]:
+    """
+    Sanitizes an OHLCV DataFrame (typically from yfinance) for any remaining unadjusted
+    splits, bonuses, consolidations, or demergers (e.g. Indian demergers missed by Yahoo).
+    NSE circuit limits cap normal overnight moves at +-20%, so an overnight opening gap
+    >= 1.40x (with close remaining >= 1.32x below prior close) or <= 0.52x (close <= 0.55x)
+    unambiguously identifies an unadjusted corporate action.
+    Returns (adjusted_df, applied_events).
+    """
+    if df is None or df.empty or len(df) < 2:
+        return df, []
+    if symbol and _is_etf_or_index_symbol(symbol):
+        return df, []
+
+    # Resolve column names (TitleCase from yfinance or lowercase)
+    cols_map = {str(c).lower(): c for c in df.columns}
+    c_open = cols_map.get("open")
+    c_high = cols_map.get("high")
+    c_low = cols_map.get("low")
+    c_close = cols_map.get("close")
+    c_vol = cols_map.get("volume")
+    c_splits = cols_map.get("stock splits")
+
+    if not (c_open and c_high and c_low and c_close):
+        return df, []
+
+    out = df.copy()
+    opens = out[c_open].astype(float).to_numpy(copy=True)
+    highs = out[c_high].astype(float).to_numpy(copy=True)
+    lows = out[c_low].astype(float).to_numpy(copy=True)
+    closes = out[c_close].astype(float).to_numpy(copy=True)
+    vols = out[c_vol].astype(float).to_numpy(copy=True) if c_vol else None
+    splits_arr = out[c_splits].astype(float).to_numpy(copy=True) if c_splits else None
+
+    events: List[Dict[str, Any]] = []
+    n = len(out)
+
+    for i in range(1, n):
+        prev_c = closes[i - 1]
+        cur_o = opens[i]
+        cur_c = closes[i]
+        if not (prev_c > 0 and cur_o > 0 and cur_c > 0):
+            continue
+
+        r_open = prev_c / cur_o
+        r_close = prev_c / cur_c
+
+        is_forward = (r_open >= 1.40 and r_close >= 1.32)
+        is_reverse = (r_open <= 0.52 and r_close <= 0.55)
+        if not (is_forward or is_reverse):
+            continue
+
+        factor = None
+        source = "gap"
+        if splits_arr is not None:
+            for k in (i, i - 1, i + 1):
+                if 0 <= k < n and splits_arr[k] > 0 and splits_arr[k] != 1.0:
+                    sf = float(splits_arr[k])
+                    if 0.78 <= (r_open / sf) <= 1.28:
+                        factor = sf
+                        source = "yfinance_split"
+                        break
+
+        if factor is None:
+            factor, snapped = _snap_corporate_action_factor(r_open)
+            source = "ratio_snap" if snapped else "demerger_gap"
+
+        if factor <= 0 or abs(factor - 1.0) < 0.05:
+            continue
+
+        opens[:i] /= factor
+        highs[:i] /= factor
+        lows[:i] /= factor
+        closes[:i] /= factor
+        if vols is not None:
+            vols[:i] *= factor
+
+        try:
+            idx_val = out.index[i]
+            ex_date = idx_val.strftime("%Y-%m-%d") if hasattr(idx_val, "strftime") else str(idx_val)[:10]
+        except Exception:
+            ex_date = str(i)
+
+        events.append({
+            "symbol": symbol,
+            "ex_date": ex_date,
+            "factor": round(float(factor), 6),
+            "r_open": round(float(r_open), 4),
+            "source": source,
+        })
+
+    if events:
+        out[c_open] = opens
+        out[c_high] = highs
+        out[c_low] = lows
+        out[c_close] = closes
+        if c_vol and vols is not None:
+            out[c_vol] = vols
+
+    return out, events
+
+
+def _fetch_yfinance_splits_batch(symbols: List[str], min_date: str) -> Dict[str, List[Tuple[str, float]]]:
+    """
+    Fetches official Yahoo Finance split/bonus ratios for a targeted list of candidate
+    NSE symbols using bounded concurrency. Fails gracefully if offline or rate-limited.
+    """
+    if not symbols:
+        return {}
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    results: Dict[str, List[Tuple[str, float]]] = {}
+
+    def _fetch_one(sym: str) -> Tuple[str, List[Tuple[str, float]]]:
+        ticker_sym = sym if (sym.endswith(".NS") or sym.endswith(".BO")) else f"{sym}.NS"
+        try:
+            s = yf.Ticker(ticker_sym).splits
+            if s is None or s.empty:
+                return sym, []
+            out_list: List[Tuple[str, float]] = []
+            for dt_idx, val in s.items():
+                try:
+                    d_str = dt_idx.strftime("%Y-%m-%d") if hasattr(dt_idx, "strftime") else str(dt_idx)[:10]
+                    fval = float(val)
+                    if d_str >= min_date and fval > 0 and abs(fval - 1.0) > 1e-4:
+                        out_list.append((d_str, fval))
+                except Exception:
+                    continue
+            return sym, out_list
+        except Exception:
+            return sym, []
+
+    max_workers = min(8, max(1, len(symbols)))
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        futs = [pool.submit(_fetch_one, s) for s in symbols]
+        for fut in as_completed(futs):
+            try:
+                sym, lst = fut.result(timeout=12)
+                if lst:
+                    results[sym] = lst
+            except Exception:
+                continue
+    return results
+
+
+def adjust_corporate_actions_in_db(
+    use_yfinance: bool = True,
+    symbols: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    """
+    Detects and back-adjusts all unadjusted splits, bonuses, consolidations, and demergers
+    in `daily_bars` (market_cache.db), and logs applied actions into `corporate_actions_log`.
+
+    Idempotent: once bars prior to an ex-date are divided by the corporate-action factor,
+    the overnight gap disappears (r_open ~ 1.0), so subsequent runs make zero edits unless
+    a new corporate action appears in newly synced NSE Bhavcopy sessions.
+    """
+    t0 = time.time()
+    init_db()
+
+    with _DB_LOCK, get_db_connection() as conn:
+        cursor = conn.cursor()
+        if symbols:
+            clean_syms = [s.strip().upper().replace(".NS", "").replace(".BO", "") for s in symbols if s]
+            placeholders = ",".join("?" for _ in clean_syms)
+            cursor.execute(
+                f"SELECT symbol, bar_date, open, high, low, close, volume FROM daily_bars "
+                f"WHERE symbol IN ({placeholders}) ORDER BY symbol ASC, bar_date ASC",
+                clean_syms,
+            )
+        else:
+            cursor.execute(
+                "SELECT symbol, bar_date, open, high, low, close, volume FROM daily_bars "
+                "ORDER BY symbol ASC, bar_date ASC"
+            )
+        rows = cursor.fetchall()
+
+    if not rows:
+        return {"adjusted_symbols": 0, "adjusted_events": 0, "elapsed_sec": 0.0}
+
+    by_sym: Dict[str, List[List[Any]]] = {}
+    for r in rows:
+        sym = r["symbol"]
+        if _is_etf_or_index_symbol(sym):
+            continue
+        by_sym.setdefault(sym, []).append([
+            r["bar_date"],
+            float(r["open"] or 0.0),
+            float(r["high"] or 0.0),
+            float(r["low"] or 0.0),
+            float(r["close"] or 0.0),
+            int(r["volume"] or 0),
+        ])
+
+    # Pass 1: identify symbols with at least one unadjusted corporate-action gap
+    candidate_syms: List[str] = []
+    min_bar_date = "9999-12-31"
+    for sym, bars in by_sym.items():
+        if len(bars) < 2:
+            continue
+        if bars[0][0] < min_bar_date:
+            min_bar_date = bars[0][0]
+        for i in range(1, len(bars)):
+            prev_c = bars[i - 1][4]
+            cur_o = bars[i][1]
+            cur_c = bars[i][4]
+            if prev_c > 0 and cur_o > 0 and cur_c > 0:
+                r_open = prev_c / cur_o
+                r_close = prev_c / cur_c
+                if (r_open >= 1.40 and r_close >= 1.32) or (r_open <= 0.52 and r_close <= 0.55):
+                    candidate_syms.append(sym)
+                    break
+
+    if not candidate_syms:
+        return {
+            "adjusted_symbols": 0,
+            "adjusted_events": 0,
+            "elapsed_sec": round(time.time() - t0, 2),
+        }
+
+    # Pass 2: fetch official Yahoo Finance split factors for candidate symbols only
+    yf_splits_map: Dict[str, List[Tuple[str, float]]] = {}
+    if use_yfinance:
+        try:
+            yf_splits_map = _fetch_yfinance_splits_batch(candidate_syms, min_bar_date)
+        except Exception as e:
+            logger.debug(f"Yahoo splits batch lookup skipped: {e}")
+
+    # Pass 3: chronologically back-adjust each candidate symbol
+    now_iso = datetime.now(IST).isoformat()
+    updated_bar_rows: List[Tuple[float, float, float, float, int, str, str]] = []
+    log_rows: List[Tuple[str, str, float, str, str]] = []
+    modified_symbols: List[str] = []
+    applied_events: List[Dict[str, Any]] = []
+
+    for sym in candidate_syms:
+        bars = by_sym[sym]
+        yf_events = yf_splits_map.get(sym, [])
+        sym_modified = False
+
+        for i in range(1, len(bars)):
+            prev_c = bars[i - 1][4]
+            cur_o = bars[i][1]
+            cur_c = bars[i][4]
+            if not (prev_c > 0 and cur_o > 0 and cur_c > 0):
+                continue
+
+            r_open = prev_c / cur_o
+            r_close = prev_c / cur_c
+            is_forward = (r_open >= 1.40 and r_close >= 1.32)
+            is_reverse = (r_open <= 0.52 and r_close <= 0.55)
+            if not (is_forward or is_reverse):
+                continue
+
+            ex_date = bars[i][0]
+            try:
+                ex_dt = datetime.strptime(ex_date, "%Y-%m-%d").date()
+            except Exception:
+                ex_dt = None
+
+            factor = None
+            source = ""
+            if ex_dt and yf_events:
+                for yf_d_str, yf_f in yf_events:
+                    try:
+                        yf_dt = datetime.strptime(yf_d_str, "%Y-%m-%d").date()
+                        if abs((ex_dt - yf_dt).days) <= 4 and 0.78 <= (r_open / yf_f) <= 1.28:
+                            factor = float(yf_f)
+                            source = "yfinance_split"
+                            break
+                    except Exception:
+                        continue
+
+            if factor is None:
+                factor, snapped = _snap_corporate_action_factor(r_open)
+                source = "ratio_snap" if snapped else "demerger_gap"
+
+            if factor <= 0 or abs(factor - 1.0) < 0.05:
+                continue
+
+            # Back-adjust all bars strictly prior to ex_date
+            for j in range(i):
+                bars[j][1] = round(bars[j][1] / factor, 4)
+                bars[j][2] = round(bars[j][2] / factor, 4)
+                bars[j][3] = round(bars[j][3] / factor, 4)
+                bars[j][4] = round(bars[j][4] / factor, 4)
+                bars[j][5] = int(round(bars[j][5] * factor))
+
+            sym_modified = True
+            log_rows.append((sym, ex_date, round(float(factor), 6), source, now_iso))
+            applied_events.append({
+                "symbol": sym,
+                "ex_date": ex_date,
+                "factor": round(float(factor), 6),
+                "source": source,
+            })
+
+        if sym_modified:
+            modified_symbols.append(sym)
+            for b in bars:
+                updated_bar_rows.append((b[1], b[2], b[3], b[4], b[5], sym, b[0]))
+
+    if updated_bar_rows:
+        with _DB_LOCK, get_db_connection() as conn:
+            cursor = conn.cursor()
+            cursor.executemany("""
+                UPDATE daily_bars
+                SET open = ?, high = ?, low = ?, close = ?, volume = ?
+                WHERE symbol = ? AND bar_date = ?
+            """, updated_bar_rows)
+            cursor.executemany("""
+                INSERT INTO corporate_actions_log (symbol, ex_date, factor, source, applied_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(symbol, ex_date) DO UPDATE SET
+                    factor = excluded.factor,
+                    source = excluded.source,
+                    applied_at = excluded.applied_at
+            """, log_rows)
+            conn.commit()
+
+        with _TECH_CACHE_LOCK:
+            for sym in modified_symbols:
+                _TECH_CACHE.pop(sym, None)
+
+        logger.info(
+            f"Corporate action adjustment complete: {len(modified_symbols)} symbols, "
+            f"{len(log_rows)} events adjusted in {time.time() - t0:.2f}s."
+        )
+
+    return {
+        "adjusted_symbols": len(modified_symbols),
+        "adjusted_events": len(log_rows),
+        "sample_events": applied_events[:25],
+        "elapsed_sec": round(time.time() - t0, 2),
+    }
 
 
 def save_technical_cache_record(tech: Dict[str, Any]):
@@ -1323,6 +1740,10 @@ def reconcile_market_data_if_needed(force: bool = False):
         logger.warning(f"NSE Bhavcopy history sync warning: {e}")
 
     if bhav_summary.get("fetched_days", 0) > 0 or current_count < 1500 or force:
+        try:
+            adjust_corporate_actions_in_db(use_yfinance=True)
+        except Exception as e:
+            logger.warning(f"Corporate action adjustment warning: {e}")
         try:
             recompute_all_technicals_from_bars(sync_terminal_db=True)
         except Exception as e:

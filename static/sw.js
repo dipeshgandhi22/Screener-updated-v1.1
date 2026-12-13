@@ -1,4 +1,4 @@
-const CACHE_NAME = 'stockscreener-v4.9.4';
+const CACHE_NAME = 'stockscreener-v5.4.0';
 const STATIC_ASSETS = [
   '/',
   '/manifest.webmanifest?v=3',

@@ -29,6 +29,10 @@ export async function renderConvergenceView(container) {
             <h1 class="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white tracking-tight">
               Idea Convergence Screener
             </h1>
+            <button type="button" data-tool-guide="convergence" aria-label="How to read Idea Convergence Screener" title="How to read &amp; use this tool"
+              class="tool-guide-btn inline-flex items-center justify-center w-6 h-6 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 transition-colors cursor-pointer shrink-0">
+              <i data-lucide="info" class="w-3.5 h-3.5"></i>
+            </button>
             <div id="convergenceFreshnessBadge"></div>
           </div>
           <p class="text-xs text-slate-500 dark:text-slate-400 mt-1.5">
@@ -52,11 +56,11 @@ export async function renderConvergenceView(container) {
       <!-- Filter Controls Toolbar -->
       <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 rounded-2xl shadow-sm flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-wrap items-center gap-3 text-xs">
-          <!-- Sector Dropdown -->
+          <!-- Sector Dropdown (Custom Sectors) -->
           <div class="flex items-center gap-2">
-            <span class="text-slate-500 dark:text-slate-400 font-bold text-[11px] uppercase tracking-wider">Sector</span>
+            <span class="text-slate-500 dark:text-slate-400 font-bold text-[11px] uppercase tracking-wider">Custom Sector</span>
             <select id="convSectorSelect" class="bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 cursor-pointer">
-              <option value="all">All Standardized Sectors</option>
+              <option value="all">All Custom Sectors</option>
             </select>
           </div>
 
@@ -85,18 +89,45 @@ export async function renderConvergenceView(container) {
         </div>
       </div>
 
-      <!-- Sector Momentum Heatmap -->
+      <!-- Compact 4-Card Convergence Overview Strip -->
+      <div id="convOverviewStrip" class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3.5 rounded-xl shadow-2xs">
+          <div class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Converging Equities</div>
+          <div id="convOvCount" class="text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-white mt-0.5">—</div>
+          <div class="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">Passing score threshold</div>
+        </div>
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3.5 rounded-xl shadow-2xs">
+          <div class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Leading Custom Sector</div>
+          <div id="convOvTopSector" class="text-sm font-bold text-slate-900 dark:text-white mt-1 truncate">—</div>
+          <div id="convOvTopSectorMeta" class="text-[11px] text-emerald-600 dark:text-emerald-400 font-mono tabular-nums mt-0.5">—</div>
+        </div>
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3.5 rounded-xl shadow-2xs">
+          <div class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Stage 2 Uptrend Share</div>
+          <div id="convOvStage2" class="text-xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400 mt-0.5">—</div>
+          <div class="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">Weinstein Stage 2 aligned</div>
+        </div>
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3.5 rounded-xl shadow-2xs">
+          <div class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Scanner Confluence</div>
+          <div id="convOvScans" class="text-xl font-bold font-mono tabular-nums text-blue-600 dark:text-blue-400 mt-0.5">—</div>
+          <div class="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">Active Ready Scanners setups</div>
+        </div>
+      </div>
+
+      <!-- Custom Sector Momentum Heatmap -->
       <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 sm:p-5 rounded-2xl shadow-sm">
         <div class="flex flex-wrap items-center justify-between gap-2 mb-3.5">
           <h2 class="text-xs font-extrabold text-slate-800 dark:text-slate-100 uppercase tracking-wider flex items-center gap-2">
             <i data-lucide="flame" class="w-4 h-4 text-amber-500"></i>
-            <span>Sector Momentum Heatmap</span>
-            <span class="text-[11px] font-medium normal-case text-slate-400 dark:text-slate-500">(Ranked by Multi-Period Participation)</span>
+            <span>Custom Sector Momentum Heatmap</span>
+            <span class="text-[11px] font-medium normal-case text-slate-400 dark:text-slate-500">(Equal-Weighted Custom Sector Participation)</span>
           </h2>
-          <span class="text-[11px] text-slate-500 dark:text-slate-400" id="convHeatmapSubtitle">Click any sector card to filter constituent equities</span>
+          <div class="flex items-center gap-3">
+            <button type="button" onclick="if(window.switchView)window.switchView('sectorTracker')" class="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer">Open Custom Sector Tracker &rarr;</button>
+            <span class="text-[11px] text-slate-500 dark:text-slate-400" id="convHeatmapSubtitle">Click any sector card to filter constituent equities</span>
+          </div>
         </div>
         <div id="convSectorHeatmap" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
-          <div class="col-span-full py-8 text-center text-slate-400 dark:text-slate-500 text-xs">Loading sector momentum matrix...</div>
+          <div class="col-span-full py-8 text-center text-slate-400 dark:text-slate-500 text-xs">Loading custom sector momentum matrix...</div>
         </div>
       </div>
 
@@ -223,12 +254,18 @@ async function loadAndRenderConvergenceData() {
     badgeContainer.innerHTML = renderFreshnessBadge(meta);
   }
 
-  // 2. Populate Sector Dropdown if empty
-  if (sectorSelect && sectorSelect.options.length <= 1 && data.sector_heatmap) {
-    data.sector_heatmap.forEach(sec => {
+  // 2. Populate Custom Sector Dropdown if empty
+  if (sectorSelect && sectorSelect.options.length <= 1) {
+    const heatMapCounts = new Map((data.sector_heatmap || []).map(sec => [sec.sector, sec.stock_count]));
+    const customList = Array.isArray(data.custom_sectors) && data.custom_sectors.length > 0
+      ? data.custom_sectors
+      : (data.sector_heatmap || []).map(sec => sec.sector);
+    customList.forEach(secName => {
+      if (!secName) return;
       const opt = document.createElement('option');
-      opt.value = sec.sector;
-      opt.textContent = `${sec.sector} (${sec.stock_count})`;
+      opt.value = secName;
+      const cnt = heatMapCounts.get(secName);
+      opt.textContent = cnt ? `${secName} (${cnt})` : secName;
       sectorSelect.appendChild(opt);
     });
     if (state.convergence.sector !== 'all') {
@@ -282,9 +319,33 @@ async function loadAndRenderConvergenceData() {
     }).join('');
   }
 
-  // 4. Render Stocks Table
+  // 4. Populate 4-Card Overview Strip + Render Stocks Table
+  const stocks = data.stocks || [];
+  const ovCount = document.getElementById('convOvCount');
+  const ovTopSec = document.getElementById('convOvTopSector');
+  const ovTopMeta = document.getElementById('convOvTopSectorMeta');
+  const ovStage2 = document.getElementById('convOvStage2');
+  const ovScans = document.getElementById('convOvScans');
+  if (ovCount) ovCount.textContent = `${stocks.length} / ${data.total_count || stocks.length}`;
+  if (ovTopSec && data.sector_heatmap?.length) {
+    const lead = data.sector_heatmap[0];
+    ovTopSec.textContent = lead.sector || '—';
+    ovTopSec.title = lead.sector || '';
+    if (ovTopMeta) {
+      ovTopMeta.textContent = `Score ${lead.score ?? 'N/A'} · Breadth ${lead.breadth_pct ?? 'N/A'}%`;
+    }
+  }
+  if (ovStage2) {
+    const s2Count = stocks.filter(st => Number(st.weinstein_stage) === 2).length;
+    const s2Pct = stocks.length ? Math.round((s2Count / stocks.length) * 100) : 0;
+    ovStage2.textContent = stocks.length ? `${s2Count} (${s2Pct}%)` : '—';
+  }
+  if (ovScans) {
+    const scanHits = stocks.filter(st => Number(st.active_scans_count || 0) > 0).length;
+    ovScans.textContent = stocks.length ? `${scanHits} Equities` : '—';
+  }
+
   if (tableBody) {
-    const stocks = data.stocks || [];
     if (countLabel) {
       countLabel.textContent = `Showing ${stocks.length} of ${data.total_count || stocks.length} converging equities (Min Score: ${state.convergence.min_score})`;
     }
@@ -293,7 +354,7 @@ async function loadAndRenderConvergenceData() {
       tableBody.innerHTML = `
         <tr>
           <td colspan="8" class="py-12 text-center text-slate-500 dark:text-slate-400 text-xs">
-            No stocks meet the convergence score threshold (&ge; ${state.convergence.min_score}). Try lowering the slider or choosing "All Standardized Sectors".
+            No stocks meet the convergence score threshold (&ge; ${state.convergence.min_score}). Try lowering the slider or choosing "All Custom Sectors".
           </td>
         </tr>
       `;
@@ -316,12 +377,21 @@ async function loadAndRenderConvergenceData() {
       const fmtPillar = (val) => (val !== null && val !== undefined ? `${val.toFixed(1)}/25` : 'N/A');
       const pctPillar = (val) => (val !== null && val !== undefined ? Math.min(100, (val / 25) * 100) : 0);
 
-      const segBadge = stock.segment === 'SME'
-        ? '<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">SME</span>'
-        : '<span class="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700">EQ</span>';
-
       const safeSym = esc(stock.symbol);
       const jsSym = String(stock.symbol || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+      const stageTxt = stock.weinstein_stage ? `Stage ${stock.weinstein_stage}` : '';
+      const rsTxt = stock.rs_rank !== null && stock.rs_rank !== undefined ? `RS ${Math.round(Number(stock.rs_rank))}` : '';
+      const subMeta = [stock.segment === 'SME' ? 'SME' : 'EQ', stageTxt, rsTxt].filter(Boolean).join(' · ');
+      const activeScans = Array.isArray(stock.active_scans) ? stock.active_scans.slice(0, 3) : [];
+      const scansLine = activeScans.length > 0
+        ? `<div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px]">
+            ${activeScans.map(sc => {
+              const sid = String(sc.id || '').replace(/'/g, "\\'");
+              return `<button type="button" onclick="event.stopPropagation(); if(window.switchView){window.switchView('scanners');} if(window.selectReadyScan){setTimeout(()=>window.selectReadyScan('${sid}'),80);}" class="text-blue-600 dark:text-blue-400 hover:underline font-medium cursor-pointer">${esc(sc.name || sc.id)}</button>`;
+            }).join('<span class="text-slate-300 dark:text-slate-700">·</span>')}
+            ${Number(stock.active_scans_count || 0) > activeScans.length ? `<span class="text-slate-400 font-mono">+${Number(stock.active_scans_count) - activeScans.length}</span>` : ''}
+          </div>`
+        : '';
 
       return `
         <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
@@ -333,15 +403,16 @@ async function loadAndRenderConvergenceData() {
                 onclick="if(window.openStockDrawer){window.openStockDrawer('${jsSym}');}else if(window.switchView){window.switchView('stock','${jsSym}');}">
                 ${safeSym}
               </button>
-              ${segBadge}
+              <span class="text-[10px] font-mono text-slate-500 dark:text-slate-400">${esc(subMeta)}</span>
             </div>
-            <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[190px]">${esc(stock.name)}</div>
+            <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[210px]">${esc(stock.name)}</div>
+            ${scansLine}
           </td>
 
-          <!-- Sector / Segment -->
+          <!-- Custom Sector / Sub-Sector -->
           <td class="py-3 px-3">
-            <div class="text-xs text-slate-800 dark:text-slate-200 font-semibold">${esc(stock.sector)}</div>
-            <div class="text-[10px] text-slate-500 dark:text-slate-400">${esc(stock.industry || '-')}</div>
+            <div class="text-xs text-slate-800 dark:text-slate-200 font-semibold">${esc(stock.sector || stock.custom_sector || 'Unclassified')}</div>
+            <div class="text-[10px] text-slate-500 dark:text-slate-400">${esc(stock.custom_subsector || stock.industry || '-')}</div>
           </td>
 
           <!-- CMP -->

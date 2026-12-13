@@ -707,7 +707,7 @@ def get_index_ticker_data(index_key: str = "NIFTY") -> Dict[str, Any]:
     stocks_data = []
 
     try:
-        df = yf.download(symbols, period="5d", interval="1d", progress=False, auto_adjust=False, timeout=6)
+        df = yf.download(symbols, period="5d", interval="1d", progress=False, auto_adjust=True, timeout=6)
         close_df = df["Close"] if not df.empty and "Close" in df else None
 
         for item in constituents:
@@ -1035,7 +1035,7 @@ def get_all_indices_tracker_data(force_refresh: bool = False) -> List[Dict[str, 
     yf_series_map: Dict[str, Any] = {}
     try:
         all_idx_syms = [item["symbol"] for item in ALL_INDICES_CONFIG if item.get("symbol")]
-        df_all = yf.download(all_idx_syms, period="1y", interval="1d", group_by="ticker", progress=False, auto_adjust=False, timeout=12)
+        df_all = yf.download(all_idx_syms, period="1y", interval="1d", group_by="ticker", progress=False, auto_adjust=True, timeout=12)
         if df_all is not None and not df_all.empty:
             for sym in all_idx_syms:
                 try:
@@ -1601,7 +1601,7 @@ def get_index_breadth_summary(force_refresh: bool = False) -> Dict[str, Dict[str
                 all_syms.add(c["symbol"])
 
         try:
-            df = yf.download(list(all_syms), period="5d", interval="1d", progress=False, auto_adjust=False, timeout=5)
+            df = yf.download(list(all_syms), period="5d", interval="1d", progress=False, auto_adjust=True, timeout=5)
             closes = df["Close"] if not df.empty and "Close" in df else None
         except Exception:
             closes = None

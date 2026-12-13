@@ -456,7 +456,7 @@ def get_institutional_flows(force_refresh: bool = False) -> Dict[str, Any]:
     }
 
 
-def _load_universe_constituents(universe: str = "ALL_NSE_EQ") -> List[Dict[str, Any]]:
+def _load_universe_constituents(universe: str = "ALL_NSE_PLUS_SME") -> List[Dict[str, Any]]:
     """Loads broad market constituents across all NSE/BSE listed equities matching selected universe."""
     tracked_map = {}
 
@@ -751,29 +751,30 @@ def _load_universe_constituents(universe: str = "ALL_NSE_EQ") -> List[Dict[str, 
 
 
 _SECTOR_EMA_TS_CACHE: Dict[str, Any] = {}
-_SECTOR_EMA_TS_SCHEMA_VERSION = 2
+_SECTOR_EMA_TS_SCHEMA_VERSION = 4
 
 
 def get_sector_ema_breadth_timeseries(
     ema_period: str = "40w",
     weeks: int = 52,
     min_stocks: int = 5,
-    smooth_span: int = 3,
+    smooth_span: int = 1,
 ) -> Dict[str, Any]:
     """
-    Computes a smoothed weekly historical time-series of '% of Stocks Above N-Week EMA'
+    Computes an authentic weekly historical time-series of '% of Stocks Above N-Week EMA'
     across canonical NSE sectors (excluding ETFs/liquid funds and Unclassified shells)
-    using daily_bars in market_cache.db, with date-keyed disk persistence for <25ms reads.
+    using daily_bars in market_cache.db, aligned with atlas_service canonical sector mapping
+    and date-keyed disk persistence for <25ms reads.
     """
     import pandas as pd
-    from atlas_service import canonicalize_sector_name
+    from atlas_service import canonicalize_sector_name, get_industry_mapping
 
     ema_key = str(ema_period or "40w").lower().strip()
     span_map = {"4w": 4, "10w": 10, "20w": 20, "30w": 30, "40w": 40, "52w": 52}
     span = span_map.get(ema_key, 40)
     weeks = max(8, min(104, int(weeks or 52)))
     min_stocks = max(2, int(min_stocks or 5))
-    smooth_span = max(1, int(smooth_span or 3))
+    smooth_span = max(1, int(smooth_span or 1))
 
     cache_key = f"{ema_key}:{weeks}:m{min_stocks}:s{smooth_span}:v{_SECTOR_EMA_TS_SCHEMA_VERSION}"
     now_ts = time.time()
@@ -812,6 +813,10 @@ def get_sector_ema_breadth_timeseries(
             sym_rows = conn.execute(
                 "SELECT symbol, COALESCE(company_name, '') AS name, COALESCE(isin, '') AS isin, sector, industry FROM symbols WHERE is_active = 1"
             ).fetchall()
+            u_syms = set(db.get_universe_symbols(conn, "ALL_NSE_PLUS_SME") or [])
+
+        ind_map = get_industry_mapping() or {}
+        excluded_secs = {"Unclassified", "Diversified", "General", "Equities", "Other", ""}
 
         sym_sector: Dict[str, str] = {}
         pure_equity_set: set = set()
@@ -819,13 +824,34 @@ def get_sector_ema_breadth_timeseries(
             clean = str(r["symbol"] or "").replace(".NS", "").replace(".BO", "").strip().upper()
             if not clean or clean.startswith("^"):
                 continue
+            if u_syms and clean not in u_syms:
+                continue
             if db.is_etf_or_fund(clean, r["name"] or "", r["isin"] or ""):
                 continue
             pure_equity_set.add(clean)
-            sec = canonicalize_sector_name(r["sector"], r["industry"])
-            if sec not in ("Unclassified", "Diversified", "General", "Equities", "Other"):
+            raw_sec = (
+                ind_map.get(clean)
+                or (r["sector"] if r["sector"] not in excluded_secs and r["sector"] is not None else None)
+                or "Unclassified"
+            )
+            sec = canonicalize_sector_name(raw_sec, r["industry"])
+            if sec not in excluded_secs:
                 if clean not in sym_sector:
                     sym_sector[clean] = sec
+
+        # Include any mapped pure equities in ind_map within ALL_NSE_EQ that may be missing from symbols
+        for clean_k, mapped_sec in ind_map.items():
+            clean = str(clean_k or "").replace(".NS", "").replace(".BO", "").strip().upper()
+            if not clean or clean.startswith("^") or clean in sym_sector:
+                continue
+            if u_syms and clean not in u_syms:
+                continue
+            if db.is_etf_or_fund(clean, "", ""):
+                continue
+            sec = canonicalize_sector_name(mapped_sec, None)
+            if sec not in excluded_secs:
+                pure_equity_set.add(clean)
+                sym_sector[clean] = sec
 
         if not sym_sector:
             return {"dates": [], "series": [], "ema": ema_key, "syncing": _is_syncing(), "meta": {"source": "terminal.db", "as_of": None, "freshness": "unavailable"}}
@@ -851,20 +877,28 @@ def get_sector_ema_breadth_timeseries(
             return {"dates": [], "series": [], "ema": ema_key, "syncing": _is_syncing(), "meta": {"source": "market_cache.db", "as_of": None, "freshness": "unavailable"}}
 
         if ema_key == "high52":
-            ref = weekly.rolling(window=52, min_periods=10).max() * 0.95
+            ref = weekly.rolling(window=52, min_periods=4).max() * 0.95
             above_mask = weekly >= ref
+            ref_valid = ref.notna()
         elif ema_key == "low52":
-            ref = weekly.rolling(window=52, min_periods=10).min() * 1.20
+            ref = weekly.rolling(window=52, min_periods=4).min() * 1.20
             above_mask = weekly >= ref
+            ref_valid = ref.notna()
         elif ema_key == "early":
             ema4 = weekly.ewm(span=4, adjust=False, min_periods=2).mean()
-            ema40 = weekly.ewm(span=40, adjust=False, min_periods=10).mean()
+            ema40 = weekly.ewm(span=40, adjust=False, min_periods=4).mean()
             above_mask = (weekly >= ema4) & (weekly < ema40)
+            ref_valid = ema4.notna() & ema40.notna()
         else:
-            ema_df = weekly.ewm(span=span, adjust=False, min_periods=max(2, span // 3)).mean()
+            # Align with market_data_engine.compute_ema (adjust=False) while requiring >=4 weekly bars
+            # before a stock enters the denominator, and explicitly checking ema_df.notna() so NaN EMAs
+            # never evaluate `weekly >= NaN` as False inside the denominator.
+            mp = min(span, 4)
+            ema_df = weekly.ewm(span=span, adjust=False, min_periods=mp).mean()
             above_mask = weekly >= ema_df
+            ref_valid = ema_df.notna()
 
-        valid_mask = weekly.notna() & above_mask.notna()
+        valid_mask = weekly.notna() & ref_valid
         tail_idx = weekly.index[-weeks:]
         dates_out = [d.strftime("%Y-%m-%d") for d in tail_idx]
 
@@ -883,9 +917,10 @@ def get_sector_ema_breadth_timeseries(
             sub_valid = valid_mask.loc[tail_idx, cols]
             denom = sub_valid.sum(axis=1)
             numer = (sub_above & sub_valid).sum(axis=1)
+            min_valid_req = min(min_stocks, len(cols))
             raw_series = pd.Series(
                 [
-                    (float(numer.loc[dt]) / int(denom.loc[dt])) * 100.0 if int(denom.loc[dt]) > 0 else float("nan")
+                    (float(numer.loc[dt]) / int(denom.loc[dt])) * 100.0 if int(denom.loc[dt]) >= min_valid_req else float("nan")
                     for dt in tail_idx
                 ],
                 index=tail_idx,
@@ -941,7 +976,7 @@ def get_sector_ema_breadth_timeseries(
         return {"dates": [], "series": [], "ema": ema_key, "meta": {"source": "unavailable", "as_of": None, "freshness": "unavailable", "warnings": [str(e)]}}
 
 
-def get_sector_40w_ema_breadth(universe: str = "ALL_NSE_EQ") -> List[Dict[str, Any]]:
+def get_sector_40w_ema_breadth(universe: str = "ALL_NSE_PLUS_SME") -> List[Dict[str, Any]]:
     """
     SQL aggregation grouping above_40w_ema by sector across selected universe:
     Answers: 'Which Sector Has Highest % of Stocks Above Their 40W EMA?'
@@ -986,7 +1021,7 @@ def _load_shareholding_cache() -> Dict[str, Any]:
     return {}
 
 
-def calculate_market_breadth(universe: str = "ALL_NSE_EQ") -> Dict[str, Any]:
+def calculate_market_breadth(universe: str = "ALL_NSE_PLUS_SME") -> Dict[str, Any]:
     """Computes real-time market breadth metrics, sector participation, and curated scanners."""
     constituents = _load_universe_constituents(universe=universe)
     if not constituents:
@@ -1789,7 +1824,7 @@ def calculate_market_breadth(universe: str = "ALL_NSE_EQ") -> Dict[str, Any]:
                 "name": "★ Most Matched Scanners (Multi-Confluence)",
                 "description": "Multi-scanner confluence leaders triggering multiple trend template, breakout, momentum, and institutional accumulation scans simultaneously",
                 "count": len(scanner_most_matched),
-                "items": scanner_most_matched[:250]
+                "items": scanner_most_matched
             },
             "all_universe": {
                 "id": "all_universe",
@@ -1803,70 +1838,70 @@ def calculate_market_breadth(universe: str = "ALL_NSE_EQ") -> Dict[str, Any]:
                 "name": "Entire Market Above 50 & 200 EMA",
                 "description": "All stocks across the entire market trading above 50 EMA and 50 EMA > 200 EMA",
                 "count": len(scanner_all_bullish),
-                "items": scanner_all_bullish[:250]
+                "items": scanner_all_bullish
             },
             "large_cap_trend": {
                 "id": "large_cap_trend",
                 "name": "Large Cap Stocks Above 50 & 200 EMA",
                 "description": "Large cap stocks (>₹25,000 Cr) trading above 50 EMA and 50 EMA > 200 EMA",
                 "count": len(scanner_large_cap),
-                "items": scanner_large_cap[:250]
+                "items": scanner_large_cap
             },
             "mid_cap_trend": {
                 "id": "mid_cap_trend",
                 "name": "Mid Cap Stocks Above 50 & 200 EMA",
                 "description": "Mid cap stocks (₹5,000 - ₹25,000 Cr) trading above 50 EMA and 50 EMA > 200 EMA",
                 "count": len(scanner_mid_cap),
-                "items": scanner_mid_cap[:250]
+                "items": scanner_mid_cap
             },
             "minervini": {
                 "id": "minervini",
                 "name": "Minervini Stage 2 Trend Template",
                 "description": "Mark Minervini criteria: Price > 50 & 200 EMA, >25% off 52W low, within 25% of 52W high",
                 "count": len(scanner_minervini),
-                "items": scanner_minervini[:250]
+                "items": scanner_minervini
             },
             "stage2_entered": {
                 "id": "stage2_entered",
                 "name": "Stan Weinstein Stage 2: Fresh Breakouts",
                 "description": "Stocks freshly advancing into Stage 2 trend with 50 EMA crossing above 200 EMA and positive momentum",
                 "count": len(scanner_stage2_entered),
-                "items": scanner_stage2_entered[:250]
+                "items": scanner_stage2_entered
             },
             "stage2_continuing": {
                 "id": "stage2_continuing",
                 "name": "Stan Weinstein Stage 2: Continuing Leaders",
                 "description": "Sustained Stage 2 leaders with rising 40-week (200 DMA) average and strong relative strength",
                 "count": len(scanner_stage2_continuing),
-                "items": scanner_stage2_continuing[:250]
+                "items": scanner_stage2_continuing
             },
             "stage2_exited": {
                 "id": "stage2_exited",
                 "name": "Stage 2 Breakdowns (Risk Warning)",
                 "description": "Stocks breaking down below key 50/200 DMA averages with deteriorating weekly slope",
                 "count": len(scanner_stage2_exited),
-                "items": scanner_stage2_exited[:250]
+                "items": scanner_stage2_exited
             },
             "high_52w": {
                 "id": "high_52w",
                 "name": "Stocks Nearest to 52-Week High",
                 "description": "Momentum leaders trading within 3.5% of their 52-week high",
                 "count": len(scanner_high_52w),
-                "items": scanner_high_52w[:250]
+                "items": scanner_high_52w
             },
             "momentum": {
                 "id": "momentum",
                 "name": "5% Momentum Screener",
                 "description": "Stocks moving up strongly today with positive trend participation",
                 "count": len(scanner_momentum),
-                "items": scanner_momentum[:250]
+                "items": scanner_momentum
             },
             "dii_buying": {
                 "id": "dii_buying",
                 "name": "DII Institutional Accumulation",
                 "description": "Stocks where Domestic Institutional Investors increased their stake",
                 "count": len(scanner_dii_buying),
-                "items": scanner_dii_buying[:250]
+                "items": scanner_dii_buying
             },
             "top_gainers": {
                 "id": "top_gainers",
@@ -1915,7 +1950,7 @@ def clear_breadth_cache():
         pass
 
 
-def get_market_breadth_data(force_refresh: bool = False, universe: str = "ALL_NSE_EQ") -> Dict[str, Any]:
+def get_market_breadth_data(force_refresh: bool = False, universe: str = "ALL_NSE_PLUS_SME") -> Dict[str, Any]:
     """Returns cached or freshly computed market breadth payload with smart off-market hours caching."""
     now = time.time()
     from quote_service import is_indian_market_open, get_snapshot_version

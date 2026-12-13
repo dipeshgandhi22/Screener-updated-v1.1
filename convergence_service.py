@@ -38,7 +38,22 @@ def get_idea_convergence_data(
     with db.get_db_connection() as conn:
         cursor = conn.cursor()
 
-        # 1. Fetch Universe Stocks with Sector, Industry & Fundamentals
+        # Load Custom Sector mapping + cached Ready Scanners lookup (non-blocking)
+        try:
+            import custom_sector_service
+            custom_sec_map = custom_sector_service.get_symbol_custom_sector_lookup()
+        except Exception:
+            custom_sec_map = {}
+
+        try:
+            import ready_scanners_service
+            sym_scans_map = ready_scanners_service.get_symbol_to_scans_lookup()
+            rs_payload = ready_scanners_service._get_cached_payload_readonly() or {}
+            rs_stocks_idx = rs_payload.get("stocks_index") or {}
+        except Exception:
+            sym_scans_map = {}
+            rs_stocks_idx = {}
+
         query = """
             SELECT s.symbol, s.company_name, s.series, s.segment, s.sector, s.industry, s.basic_industry,
                    f.market_cap_cr, f.pe, f.pb, f.ev_ebitda, f.roe, f.sales_growth_yoy, f.profit_growth_yoy
@@ -50,9 +65,6 @@ def get_idea_convergence_data(
         if segment:
             query += " AND s.segment = ?"
             params.append(segment.upper())
-        if sector and sector.lower() != "all":
-            query += " AND s.sector = ?"
-            params.append(sector)
 
         cursor.execute(query, params)
         raw_stocks = cursor.fetchall()
@@ -61,6 +73,7 @@ def get_idea_convergence_data(
             return {
                 "sector_heatmap": [],
                 "stocks": [],
+                "custom_sectors": [],
                 "meta": {
                     "source": "terminal.db",
                     "as_of": now_iso,
@@ -112,9 +125,9 @@ def get_idea_convergence_data(
             for r in cursor.fetchall()
         }
 
-        # 5. Compute Industry Median P/E for Valuation Guardrail
+        # 5. Compute Industry / Custom-Subsector Median P/E for Valuation Guardrail
         cursor.execute("""
-            SELECT COALESCE(s.industry, s.sector, 'Broad') as ind_group, f.pe
+            SELECT s.symbol, COALESCE(s.industry, s.sector, 'Broad') as ind_group, f.pe
             FROM symbols s
             JOIN fundamentals f ON f.symbol = s.symbol
             WHERE f.pe IS NOT NULL AND f.pe > 0 AND f.pe < 250
@@ -124,7 +137,12 @@ def get_idea_convergence_data(
         from collections import defaultdict
         group_pes = defaultdict(list)
         for r in ind_pe_rows:
-            group_pes[r["ind_group"]].append(float(r["pe"]))
+            s_clean = str(r["symbol"] or "").replace(".NS", "").replace(".BO", "").strip().upper()
+            cs_pair = custom_sec_map.get(s_clean)
+            grp_key = (cs_pair[1] if cs_pair and cs_pair[1] not in ("", "Unclassified") else r["ind_group"])
+            group_pes[grp_key].append(float(r["pe"]))
+            if cs_pair and cs_pair[0] not in ("", "Unclassified"):
+                group_pes[cs_pair[0]].append(float(r["pe"]))
         for g, vals in group_pes.items():
             ind_pe_dict[g] = float(np.median(vals)) if vals else 25.0
 
@@ -133,10 +151,18 @@ def get_idea_convergence_data(
         u_constituents = breadth_service._load_universe_constituents()
         const_meta_map = {s["cleanSymbol"]: s for s in u_constituents}
 
+        # Collect all custom sectors present across universe for dropdown stability
+        all_custom_sectors = sorted({
+            cs[0] for cs in custom_sec_map.values()
+            if cs and cs[0] and cs[0] != "Unclassified"
+        })
+
         # Build Sector aggregates (deduplicated by symbol)
         sector_stocks_map = defaultdict(list)
         processed_stocks = []
         seen_syms = set()
+        sector_filter = (sector or "").strip()
+        has_sector_filter = bool(sector_filter and sector_filter.lower() != "all")
 
         for row in raw_stocks:
             sym = row["symbol"].replace(".NS", "").replace(".BO", "").strip().upper()
@@ -144,8 +170,17 @@ def get_idea_convergence_data(
                 continue
             seen_syms.add(sym)
 
-            sec = row["sector"] or "General"
-            ind = row["industry"] or sec
+            cs_pair = custom_sec_map.get(sym)
+            raw_sec = row["sector"] or "Unclassified"
+            custom_sec = cs_pair[0] if (cs_pair and cs_pair[0]) else raw_sec
+            custom_sub = cs_pair[1] if (cs_pair and cs_pair[1]) else (row["industry"] or raw_sec)
+
+            if has_sector_filter:
+                if custom_sec.lower() != sector_filter.lower() and raw_sec.lower() != sector_filter.lower():
+                    continue
+
+            sec = custom_sec
+            ind = custom_sub
             mcap = float(row["market_cap_cr"] or 0.0)
             pe = float(row["pe"]) if row["pe"] is not None else None
             ts = tech_snap_map.get(sym, {})
@@ -172,9 +207,7 @@ def get_idea_convergence_data(
             dma50 = float(raw_dma50) if raw_dma50 is not None and float(raw_dma50) > 0 else None
             dma20 = float(raw_dma20) if raw_dma20 is not None and float(raw_dma20) > 0 else None
 
-            # ----------------------------------------------------
             # Pillar 2: Price & Delivery Confirmation (25 pts, coverage-aware)
-            # ----------------------------------------------------
             p2_parts = []
             if rsi is not None:
                 if 55 <= rsi <= 70:
@@ -203,9 +236,7 @@ def get_idea_convergence_data(
                 if p2_parts else None
             )
 
-            # ----------------------------------------------------
             # Pillar 3: Smart Money & Catalysts (25 pts, coverage-aware)
-            # ----------------------------------------------------
             p3_parts = []
             has_deal_record = sym in deal_map
             net_deal = deal_map.get(sym)
@@ -236,9 +267,7 @@ def get_idea_convergence_data(
                 if p3_parts else None
             )
 
-            # ----------------------------------------------------
             # Pillar 4: Valuation Guardrail (25 pts, coverage-aware)
-            # ----------------------------------------------------
             ind_median_pe = ind_pe_dict.get(ind, ind_pe_dict.get(sec))
             if pe is not None and pe > 0 and ind_median_pe is not None and ind_median_pe > 0:
                 ratio = pe / max(1.0, ind_median_pe)
@@ -261,10 +290,18 @@ def get_idea_convergence_data(
                 + (1 if (pe is not None and pe > 0 and ind_median_pe is not None) else 0)
             )
 
+            # Attach cached Ready Scanners context cleanly
+            raw_scans = sym_scans_map.get(sym) or []
+            bull_scans = [s for s in raw_scans if s.get("sentiment") == "Bullish"]
+            active_scans = (bull_scans[:3] if bull_scans else raw_scans[:3])
+            rs_info = rs_stocks_idx.get(sym) or {}
+
             item = {
                 "symbol": sym,
                 "name": row["company_name"],
                 "sector": sec,
+                "custom_sector": custom_sec,
+                "custom_subsector": custom_sub,
                 "industry": ind,
                 "segment": row["segment"],
                 "mcap_cr": mcap,
@@ -275,6 +312,10 @@ def get_idea_convergence_data(
                 "p3_smart_money": p3_score,
                 "p4_valuation": p4_score,
                 "_signals_avail": signals_avail,
+                "weinstein_stage": rs_info.get("stage"),
+                "rs_rank": rs_info.get("rs_rank"),
+                "active_scans": active_scans,
+                "active_scans_count": len(raw_scans),
                 "underlying_metrics": {
                     "rsi_14": rsi,
                     "delivery_surge": vol_mult,
@@ -301,7 +342,6 @@ def get_idea_convergence_data(
             valid_rsis = [s["underlying_metrics"]["rsi_14"] for s in s_list if s["underlying_metrics"]["rsi_14"] is not None]
             avg_rsi = round(sum(valid_rsis) / len(valid_rsis), 1) if valid_rsis else None
 
-            # Sector Momentum Pillar Score (0-25, rescaled over available sector signals)
             p1_parts = []
             if breadth_pct is not None:
                 p1_parts.append((min(15.0, breadth_pct * 0.15), 15.0))
@@ -312,7 +352,6 @@ def get_idea_convergence_data(
                 if p1_parts else None
             )
 
-            # Assign P1 score and compute coverage-gated composite for all stocks in sector
             for s in s_list:
                 s["p1_sector_momentum"] = p1_sec_score
                 pillar_vals = [p1_sec_score, s["p2_price_delivery"], s["p3_smart_money"], s["p4_valuation"]]
@@ -387,10 +426,11 @@ def get_idea_convergence_data(
 
         return {
             "sector_heatmap": sector_heatmap,
-            "stocks": final_stocks[:100],  # Return top 100 converging ideas
+            "stocks": final_stocks[:100],
             "total_count": len(final_stocks),
+            "custom_sectors": all_custom_sectors,
             "meta": {
-                "source": "NSE Bhavcopy + Corporate Deals + Fundamentals (terminal.db)",
+                "source": "NSE Bhavcopy + Custom Sectors + Ready Scanners (terminal.db)",
                 "as_of": latest_trade_date or now_iso,
                 "freshness": "eod" if latest_trade_date else "unknown",
                 "warnings": []

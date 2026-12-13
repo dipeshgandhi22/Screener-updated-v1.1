@@ -97,6 +97,8 @@ from results_service import (
 )
 import breadth_service
 import rsi_service
+import ready_scanners_service
+import custom_sector_service
 from index_service import (
     get_index_ticker_data,
     get_all_indices_tracker_data,
@@ -257,11 +259,34 @@ def _startup_warmup_worker():
         # 1. Restore persisted overview snapshot into RAM first (<10ms)
         restored = _restore_overview_snapshot()
 
+        # 1b. Immediately warm Custom Sector Taxonomy, Sector Tracker, and Quarterly Results (<0.1s from disk)
+        try:
+            custom_sector_service.ensure_custom_sector_map()
+            response_cache.warm_key(
+                "custom_sectors:taxonomy",
+                lambda: custom_sector_service.get_taxonomy_payload(force_refresh=False),
+            )
+            response_cache.warm_key(
+                "custom_sectors:tracker:equal",
+                lambda: custom_sector_service.compute_sector_tracker(weighting="equal", force_refresh=False),
+            )
+            response_cache.warm_key(
+                "custom_sectors:tracker:mcap",
+                lambda: custom_sector_service.compute_sector_tracker(weighting="mcap", force_refresh=False),
+            )
+        except Exception as cs_exc:
+            logger.warning(f"Custom sector warmup warning: {cs_exc}")
+
+        response_cache.warm_key(
+            "results:recent:5000",
+            lambda: get_recent_results_widgets(limit=5000, force_refresh=False),
+        )
+
         # 2. Pre-warm heavy analytical endpoints into pre-serialized gzip byte cache
         import atlas_service
 
         def _warm_atlas():
-            data = atlas_service.get_atlas_analytics_data(force_refresh=False, universe="ALL_NSE_EQ")
+            data = atlas_service.get_atlas_analytics_data(force_refresh=False, universe="ALL_NSE_PLUS_SME")
             try:
                 import market_data_engine
                 last_sync_date = market_data_engine.get_last_synced_trading_date()
@@ -272,25 +297,25 @@ def _startup_warmup_worker():
             return data
 
         response_cache.warm_key(
-            "breadth:ALL_NSE_EQ",
-            lambda: breadth_service.get_market_breadth_data(force_refresh=False, universe="ALL_NSE_EQ"),
+            "breadth:ALL_NSE_PLUS_SME",
+            lambda: _build_enriched_breadth_payload(universe="ALL_NSE_PLUS_SME", force_refresh=False),
         )
-        response_cache.warm_key("atlas:ALL_NSE_EQ", _warm_atlas)
+        response_cache.warm_key("atlas:ALL_NSE_PLUS_SME", _warm_atlas)
         response_cache.warm_key(
             "sector_ema_ts:40w:52",
             lambda: breadth_service.get_sector_ema_breadth_timeseries(ema_period="40w", weeks=52),
         )
         response_cache.warm_key(
-            "rsi:ALL_NSE_EQ",
-            lambda: rsi_service.get_rsi_summary(force_refresh=False, universe="ALL_NSE_EQ"),
+            "rsi:ALL_NSE_PLUS_SME",
+            lambda: _build_enriched_rsi_payload(universe="ALL_NSE_PLUS_SME", force_refresh=False),
         )
         response_cache.warm_key(
             "indices:tracker",
             lambda: get_all_indices_tracker_data(force_refresh=False),
         )
         response_cache.warm_key(
-            "results:recent:5000",
-            lambda: get_recent_results_widgets(limit=5000, force_refresh=False),
+            "ready_scanners:ALL_NSE_PLUS_SME",
+            lambda: ready_scanners_service.compute_ready_scanners(universe="ALL_NSE_PLUS_SME", force_refresh=False),
         )
         # Pre-warm multi-timeframe return leaderboards into RAM + disk cache
         try:
@@ -301,6 +326,11 @@ def _startup_warmup_worker():
         # 3. Build overview snapshot if no persisted disk snapshot existed yet
         if not restored:
             _build_overview_summary(force_refresh=False)
+        # 4. Gently backfill remaining uncached NSE Mainboard + SME shareholding patterns in background
+        try:
+            shareholding_service.trigger_background_shareholding_backfill(max_symbols=120)
+        except Exception:
+            pass
         logger.info("Startup RAM & gzip byte-cache warmup complete.")
     except Exception as e:
         logger.warning(f"Startup warmup worker warning: {e}")
@@ -876,7 +906,7 @@ def get_portfolio_tax_summary_endpoint(port_id: str):
 
 
 @app.get("/api/atlas/data")
-def get_atlas_analytics_route(request: Request, force_refresh: bool = False, universe: str = Query("ALL_NSE_EQ")):
+def get_atlas_analytics_route(request: Request, force_refresh: bool = False, universe: str = Query("ALL_NSE_PLUS_SME")):
     """Returns complete Atlas Analytics quantitative breadth and multi-timeframe screener data."""
     try:
         import atlas_service
@@ -954,6 +984,13 @@ def get_recent_results(request: Request, limit: int = Query(5000, ge=1, le=5000)
     )
 
 
+@app.get("/api/results/coverage")
+def get_results_coverage():
+    """Returns transparent quarterly results ingestion coverage vs NSE Mainboard+SME and Screener universe."""
+    import results_service
+    return results_service.get_results_coverage_stats()
+
+
 @app.post("/api/results/sync-quarter")
 def sync_full_quarter_results(days_back: int = Query(45, ge=7, le=90), batch_size: int = Query(40, ge=5, le=100)):
     """Triggers full-quarter/half-year exchange announcement discovery and persists results locally."""
@@ -973,7 +1010,7 @@ def get_results_disclosures_endpoint(
     sort_order: str = Query("desc"),
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=200),
-    universe: str = Query("ALL_NSE_EQ")
+    universe: str = Query("ALL_NSE_PLUS_SME")
 ):
     """Returns paginated, multi-filter quarterly results disclosures with inline CMP & % Change."""
     return get_all_listed_quarterly_results(
@@ -1041,11 +1078,23 @@ def get_stock_result_highlight(symbol: str):
 # MARKET BREADTH API (Chartink TheWrap Inspired)
 # ==========================================
 
+def _build_enriched_breadth_payload(universe: str = "ALL_NSE_PLUS_SME", force_refresh: bool = False) -> Dict[str, Any]:
+    payload = breadth_service.get_market_breadth_data(force_refresh=force_refresh, universe=universe)
+    try:
+        import custom_sector_service
+        cs_sum = custom_sector_service.get_cached_sector_tracker_leaders(top_n=6)
+        if cs_sum.get("available"):
+            payload["custom_sector_breadth"] = cs_sum
+    except Exception as e:
+        logger.debug(f"Breadth custom sector enrichment warning: {e}")
+    return payload
+
+
 @app.get("/api/breadth/summary")
 def get_breadth_summary(
     request: Request,
     force_refresh: bool = Query(False, description="Bypass cache and recalculate"),
-    universe: str = Query("ALL_NSE_EQ", description="Universe scope: ALL_NSE_EQ, ALL_NSE_PLUS_SME, LIQUID_1CR, NIFTY_500")
+    universe: str = Query("ALL_NSE_PLUS_SME", description="Universe scope: ALL_NSE_PLUS_SME, ALL_NSE_EQ, LIQUID_1CR, NIFTY_500")
 ):
     """
     Returns comprehensive market breadth dashboard payload inspired by Chartink Atlas TheWrap (#163999):
@@ -1060,7 +1109,7 @@ def get_breadth_summary(
     return response_cache.serve(
         request,
         f"breadth:{universe}",
-        lambda: breadth_service.get_market_breadth_data(force_refresh=force_refresh, universe=universe),
+        lambda: _build_enriched_breadth_payload(universe=universe, force_refresh=force_refresh),
         ttl_seconds=ttl,
         force_refresh=force_refresh,
     )
@@ -1087,11 +1136,36 @@ def get_scanners_alias(force_refresh: bool = Query(False)):
 # RSI RELATIVE STRENGTH & MOMENTUM API
 # ==========================================
 
+def _build_enriched_rsi_payload(universe: str = "ALL_NSE_PLUS_SME", force_refresh: bool = False) -> Dict[str, Any]:
+    payload = rsi_service.get_rsi_summary(force_refresh=force_refresh, universe=universe)
+    try:
+        import custom_sector_service
+        import ready_scanners_service
+        cs_map = custom_sector_service.get_symbol_custom_sector_lookup()
+        rs_payload = ready_scanners_service._get_cached_payload_readonly() or {}
+        rs_idx = rs_payload.get("stocks_index") or {}
+        cs_set = set()
+        for st in payload.get("stocks") or []:
+            sym = str(st.get("symbol") or "").replace(".NS", "").replace(".BO", "").strip().upper()
+            if sym in cs_map and cs_map[sym][0]:
+                st["custom_sector"] = cs_map[sym][0]
+                if not cs_map[sym][0].startswith("Not Classified") and cs_map[sym][0] != "Unclassified":
+                    cs_set.add(cs_map[sym][0])
+            elif not st.get("custom_sector"):
+                st["custom_sector"] = st.get("sector") or "Unclassified"
+            if sym in rs_idx:
+                st["weinstein_stage"] = rs_idx[sym].get("stage")
+        payload["custom_sectors"] = sorted(cs_set)
+    except Exception as e:
+        logger.debug(f"RSI enrichment warning: {e}")
+    return payload
+
+
 @app.get("/api/rsi/summary")
 def get_rsi_summary_endpoint(
     request: Request,
     force_refresh: bool = Query(False, description="Bypass cache and recalculate"),
-    universe: str = Query("ALL_NSE_EQ", description="Universe scope: ALL_NSE_EQ, ALL_NSE_PLUS_SME, LIQUID_1CR, NIFTY_500")
+    universe: str = Query("ALL_NSE_PLUS_SME", description="Universe scope: ALL_NSE_PLUS_SME, ALL_NSE_EQ, LIQUID_1CR, NIFTY_500")
 ):
     """
     Returns comprehensive 14-period RSI relative strength analytics:
@@ -1104,22 +1178,109 @@ def get_rsi_summary_endpoint(
     return response_cache.serve(
         request,
         f"rsi:{universe}",
-        lambda: rsi_service.get_rsi_summary(force_refresh=force_refresh, universe=universe),
+        lambda: _build_enriched_rsi_payload(universe=universe, force_refresh=force_refresh),
         ttl_seconds=ttl,
         force_refresh=force_refresh,
     )
 
 
 @app.get("/api/rsi/sectors")
-def get_rsi_sectors_alias(request: Request, force_refresh: bool = Query(False), universe: str = Query("ALL_NSE_EQ")):
+def get_rsi_sectors_alias(request: Request, force_refresh: bool = Query(False), universe: str = Query("ALL_NSE_PLUS_SME")):
     """Returns sectoral RSI rankings and momentum analytics."""
     return get_rsi_summary_endpoint(request=request, force_refresh=force_refresh, universe=universe)
 
 
 @app.get("/api/rsi/data")
-def get_rsi_data_alias(request: Request, force_refresh: bool = Query(False), universe: str = Query("ALL_NSE_EQ")):
+def get_rsi_data_alias(request: Request, force_refresh: bool = Query(False), universe: str = Query("ALL_NSE_PLUS_SME")):
     """Unified RSI analytics endpoint alias for sector momentum and rankings."""
     return get_rsi_summary_endpoint(request=request, force_refresh=force_refresh, universe=universe)
+
+
+# ==========================================
+# READY SCANNERS HUB API (115+ INSTITUTIONAL SCANS)
+# ==========================================
+
+@app.get("/api/ready-scanners")
+def get_ready_scanners_endpoint(
+    request: Request,
+    force_refresh: bool = Query(False, description="Bypass cache and recompute all scans"),
+    universe: str = Query("ALL_NSE_PLUS_SME", description="Universe scope: ALL_NSE_PLUS_SME, ALL_NSE_EQ, LIQUID_1CR, NIFTY_500"),
+):
+    """
+    Computes and returns the full Ready Scanners catalog (115+ scans across Core,
+    Convergence & Divergence Pivots, Stan Weinstein Stages & Recent Transitions,
+    Strength & Momentum, Chart Patterns like VCP / Blue Sky / Bases, Volume & Delivery,
+    Results & Quality, Smart Money / Deals, and Warnings) along with a compact stock index
+    for instant client-side Combine (multi-scan intersection) and sorting.
+    """
+    ttl = 300.0 if is_indian_market_open() else 900.0
+    return response_cache.serve(
+        request,
+        f"ready_scanners:{universe}",
+        lambda: ready_scanners_service.compute_ready_scanners(universe=universe, force_refresh=force_refresh),
+        ttl_seconds=ttl,
+        force_refresh=force_refresh,
+    )
+
+
+# ==========================================
+# CUSTOM SECTOR TAXONOMY, TRACKER & CROSS-FILTERS API
+# ==========================================
+
+@app.get("/api/custom-sectors/taxonomy")
+def get_custom_sectors_taxonomy(
+    request: Request,
+    force_refresh: bool = Query(False),
+):
+    """Returns zero-overlap Custom Sector & Sub-Sector hierarchy, Index memberships, and symbol cross-filter metadata."""
+    return response_cache.serve(
+        request,
+        "custom_sectors:taxonomy",
+        lambda: custom_sector_service.get_taxonomy_payload(force_refresh=force_refresh),
+        ttl_seconds=600.0,
+        force_refresh=force_refresh,
+    )
+
+
+@app.get("/api/custom-sectors/tracker")
+def get_custom_sectors_tracker(
+    request: Request,
+    weighting: str = Query("equal", description="Composite weighting: equal (default) or mcap"),
+    force_refresh: bool = Query(False),
+):
+    """Returns Equal-Weighted (or MCap-Weighted) Custom Sector & Sub-Sector Tracker with 60D trend sparklines, MCap, guarded P/E & D/E."""
+    w = "mcap" if str(weighting).lower() == "mcap" else "equal"
+    ttl = 300.0 if is_indian_market_open() else 900.0
+    return response_cache.serve(
+        request,
+        f"custom_sectors:tracker:{w}",
+        lambda: custom_sector_service.compute_sector_tracker(weighting=w, force_refresh=force_refresh),
+        ttl_seconds=ttl,
+        force_refresh=force_refresh,
+    )
+
+
+@app.get("/api/custom-sectors/constituents")
+def get_custom_sector_constituents(
+    sector: str = Query(..., description="Custom Sector name"),
+    subsector: Optional[str] = Query(None, description="Optional Sub-Sector filter"),
+):
+    """Returns sortable constituent stocks with individual sparklines and valuation metrics for a Custom Sector/Sub-Sector."""
+    return custom_sector_service.get_sector_constituents(sector_name=sector, subsector_name=subsector)
+
+
+@app.post("/api/custom-sectors/sync-fundamentals")
+def trigger_custom_sector_fundamentals_sync(
+    batch_limit: int = Query(400, ge=25, le=2500),
+):
+    """Starts a non-blocking fresh yfinance fundamentals enrichment pass for stocks missing P/E or D/E."""
+    return custom_sector_service.start_fundamentals_sync(batch_limit=batch_limit)
+
+
+@app.get("/api/custom-sectors/sync-status")
+def get_custom_sector_fundamentals_sync_status():
+    """Returns live progress and coverage percentages of fresh fundamentals enrichment."""
+    return custom_sector_service.get_fundamentals_sync_status()
 
 
 @app.get("/api/rsi/transition")
@@ -1141,7 +1302,7 @@ def get_rsi_transition_endpoint(
 def get_rsi_stock_rrg_endpoint(
     symbol: str,
     model: str = Query("jdk_rrg", description="RRG analytical model: jdk_rrg, vol_adjusted, breadth_momentum"),
-    timeframe: str = Query("10W", description="Lookback timeframe: 10D, 20D, 40D, 10W, 20W, 40W")
+    timeframe: str = Query("10W", description="Lookback timeframe: 5D, 10D, 10W, 20W, 40W")
 ):
     """Computes authentic RRG scatter coordinates & 6-period trail for any listed NSE equity on demand."""
     return rsi_service.get_stock_rrg_point(symbol, model=model, timeframe=timeframe)
@@ -1155,7 +1316,7 @@ _OVERVIEW_REFRESH_ERROR: Optional[str] = None
 _OVERVIEW_REFRESH_EXECUTOR = None
 
 
-_OVERVIEW_SCHEMA_VERSION = 3
+_OVERVIEW_SCHEMA_VERSION = 4
 
 
 def clear_overview_cache():
@@ -1871,6 +2032,75 @@ def _build_overview_summary(force_refresh: bool = False):
     except Exception:
         pass
 
+    # Terminal Pulse strip: non-blocking cached highlights from Ready Scanners, Custom Sector Tracker & Watchlist Beats
+    terminal_pulse: Dict[str, Any] = {}
+    try:
+        import ready_scanners_service
+        import custom_sector_service
+        import results_service
+        scanner_hi = ready_scanners_service.get_cached_scanner_overview_highlights()
+        sector_hi = custom_sector_service.get_cached_sector_tracker_leaders(top_n=4)
+        cov_stats = results_service.get_results_coverage_stats()
+
+        # Find recent quarterly results matching user watchlist symbols (sorted by Study Score / PAT YoY)
+        wl_beats: List[Dict[str, Any]] = []
+        wl_all = set()
+        for w in (watchlists or []):
+            for st in (w.get("stocks") or []):
+                cs = str(st.get("cleanSymbol") or st.get("symbol") or "").replace(".NS", "").replace(".BO", "").strip().upper()
+                if cs:
+                    wl_all.add(cs)
+        if not wl_all:
+            raw_wls = load_watchlists()
+            wl_iter = raw_wls.values() if isinstance(raw_wls, dict) else (raw_wls or [])
+            for wl_raw in wl_iter:
+                if not isinstance(wl_raw, dict):
+                    continue
+                for s_sym in (wl_raw.get("symbols") or wl_raw.get("stocks") or []):
+                    raw_s = s_sym.get("symbol") if isinstance(s_sym, dict) else s_sym
+                    cs = str(raw_s or "").replace(".NS", "").replace(".BO", "").strip().upper()
+                    if cs:
+                        wl_all.add(cs)
+
+        if wl_all:
+            all_res_pool = results_service.get_recent_results_widgets(limit=5000) or recent_results or []
+            for r in all_res_pool:
+                rsym = str(r.get("symbol") or "").replace(".NS", "").replace(".BO", "").strip().upper()
+                if rsym and rsym in wl_all:
+                    hi = r.get("highlights") or {}
+                    st = r.get("study") or {}
+                    rev_blk = hi.get("revenue") or {}
+                    pat_blk = hi.get("pat") or {}
+                    s_yoy = results_service._clean_num(rev_blk.get("yoy_pct")) if isinstance(rev_blk, dict) else None
+                    p_yoy = results_service._clean_num(pat_blk.get("yoy_pct")) if isinstance(pat_blk, dict) else None
+                    if s_yoy is None and hi.get("sales_yoy") is not None:
+                        s_yoy = results_service._clean_num(hi.get("sales_yoy"))
+                    if p_yoy is None and hi.get("pat_yoy") is not None:
+                        p_yoy = results_service._clean_num(hi.get("pat_yoy"))
+                    wl_beats.append({
+                        "symbol": rsym,
+                        "company_name": r.get("company") or r.get("company_name") or rsym,
+                        "quarter": r.get("quarter") or r.get("quarter_label") or "-",
+                        "filing_date": r.get("filing_date") or r.get("date") or "-",
+                        "sales_yoy": s_yoy,
+                        "pat_yoy": p_yoy,
+                        "score": st.get("score"),
+                        "grade": st.get("grade"),
+                        "verdict": st.get("verdict"),
+                    })
+            wl_beats.sort(key=lambda x: (float(x.get("score") or 0.0), float(x.get("pat_yoy") or -999.0)), reverse=True)
+
+        terminal_pulse = {
+            "scannerHighlights": scanner_hi,
+            "topCustomSectors": sector_hi,
+            "watchlistBeats": wl_beats[:5],
+            "watchlistResultsCount": len(wl_beats),
+            "resultsCoverage": cov_stats,
+        }
+    except Exception as tp_err:
+        logger.warning(f"Terminal Pulse build note: {tp_err}")
+        terminal_pulse = {}
+
     result = {
         "snapshotVersion": current_version,
         "marketStatus": quote_service.get_market_status(),
@@ -1898,6 +2128,7 @@ def _build_overview_summary(force_refresh: bool = False):
         "recentFilings": recent_filings,
         "watchlistFilings": recent_wl_filings,
         "recentResults": recent_results,
+        "terminalPulse": terminal_pulse,
         "quotes_updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S IST"),
         "last_synced_at": last_synced_date or datetime.now().strftime("%Y-%m-%d"),
         "updatedAt": datetime.now().strftime("%H:%M:%S"),
@@ -2589,6 +2820,7 @@ def get_idea_convergence(
     return {
         "data": {
             "sector_heatmap": res.get("sector_heatmap", []),
+            "custom_sectors": res.get("custom_sectors", []),
             "stocks": res.get("stocks", []),
             "total_count": res.get("total_count", 0)
         },
@@ -2607,8 +2839,11 @@ async def add_cache_control_header(request, call_next):
     path = request.url.path
     has_version_qs = bool(request.query_params.get("v"))
     if path.startswith("/static/") and has_version_qs and path != "/static/sw.js":
-        # Versioned static bundles (?v=4.9.0) are immutable — cache in browser disk cache for 0ms repeat loads
-        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        if path.endswith(".js") or path.endswith(".css"):
+            # Revalidate JS/CSS bundles on every load so frontend fixes take effect immediately without stale cache traps
+            response.headers["Cache-Control"] = "no-cache, must-revalidate"
+        else:
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
     elif path.startswith("/api/"):
         # Preserve ETag / 304 conditional revalidation headers when set by response_cache
         if "etag" in response.headers:

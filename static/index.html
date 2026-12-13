@@ -187,6 +187,13 @@
             <span>Indices Tracker</span>
           </button>
 
+          <!-- Custom Sector Tracker -->
+          <button id="drawerNavSectorTracker"
+            class="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-teal-50 hover:text-teal-700 dark:hover:bg-teal-950/40 dark:hover:text-teal-300 transition-colors">
+            <i data-lucide="pie-chart" class="w-4 h-4 text-teal-500"></i>
+            <span>Sector Tracker</span>
+          </button>
+
           <!-- Superstar / Super Investor Tracker -->
           <button id="drawerNavSuperstars"
             class="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-amber-50 hover:text-amber-700 dark:hover:bg-amber-950/40 dark:hover:text-amber-300 transition-colors">
@@ -204,6 +211,12 @@
             class="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
             <i data-lucide="layout-grid" class="w-4 h-4 text-emerald-500"></i>
             <span>Watchlists</span>
+          </button>
+
+          <button id="drawerNavResultAnalysis"
+            class="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
+            <i data-lucide="table-2" class="w-4 h-4 text-teal-500"></i>
+            <span>Result Analysis</span>
           </button>
 
           <button id="drawerNavResults"
@@ -234,7 +247,7 @@
           <button id="drawerNavScanners"
             class="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
             <i data-lucide="scan" class="w-4 h-4 text-emerald-500"></i>
-            <span>Curated Scanners</span>
+            <span>Ready Scanners</span>
           </button>
         </div>
 
@@ -550,11 +563,11 @@
                 class="text-[9px] px-1.5 py-0.5 rounded font-mono font-bold bg-blue-100 text-blue-700 dark:bg-blue-900/60 dark:text-blue-300">6</span>
             </button>
             <button id="navClusterBtn_screener" onclick="selectNavCluster('screener')" class="nav-cluster-btn"
-              role="tab" aria-selected="false" title="Watchlists, PEAD Drift & Earnings Screener">
+              role="tab" aria-selected="false" title="Watchlists, Result Analysis, PEAD Drift, Scanners & Earnings">
               <i data-lucide="filter" class="w-3.5 h-3.5 text-emerald-500"></i>
               <span>Screener &amp; PEAD</span>
               <span
-                class="text-[9px] px-1.5 py-0.5 rounded font-mono font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/60 dark:text-emerald-300">5</span>
+                class="text-[9px] px-1.5 py-0.5 rounded font-mono font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/60 dark:text-emerald-300">7</span>
             </button>
             <button id="navClusterBtn_capital" onclick="selectNavCluster('capital')" class="nav-cluster-btn" role="tab"
               aria-selected="false" title="Portfolios, Bulk/Block Deals & Corporate Filings">
@@ -593,10 +606,6 @@
               <i data-lucide="compass" class="w-3.5 h-3.5"></i>
               <span>Atlas Analytics</span>
             </button>
-            <button id="tabNavSectorEmaBreadth" class="nav-tab-btn py-1.5 px-3 text-xs" data-view="sectorEmaBreadth">
-              <i data-lucide="line-chart" class="w-3.5 h-3.5 text-purple-500"></i>
-              <span>Sector 40W Breadth</span>
-            </button>
             <button id="tabNavBreadth" class="nav-tab-btn py-1.5 px-3 text-xs" data-view="breadth">
               <i data-lucide="gauge" class="w-3.5 h-3.5"></i>
               <span>Market Breadth</span>
@@ -609,6 +618,10 @@
               <i data-lucide="bar-chart-2" class="w-3.5 h-3.5"></i>
               <span>Indices Tracker</span>
             </button>
+            <button id="tabNavSectorTracker" class="nav-tab-btn py-1.5 px-3 text-xs" data-view="sectorTracker">
+              <i data-lucide="pie-chart" class="w-3.5 h-3.5 text-teal-500"></i>
+              <span>Sector Tracker</span>
+            </button>
           </div>
 
           <div id="clusterDivider_1" class="hidden h-4 w-[1px] bg-slate-300 dark:bg-slate-700 shrink-0 mx-1"></div>
@@ -620,6 +633,10 @@
             <button id="tabNavWatchlist" class="nav-tab-btn py-1.5 px-3 text-xs" data-view="watchlist">
               <i data-lucide="layout-grid" class="w-3.5 h-3.5"></i>
               <span>Watchlists</span>
+            </button>
+            <button id="tabNavResultAnalysis" class="nav-tab-btn py-1.5 px-3 text-xs" data-view="resultAnalysis">
+              <i data-lucide="table-2" class="w-3.5 h-3.5 text-teal-500"></i>
+              <span>Result Analysis</span>
             </button>
             <button id="tabNavResults" class="nav-tab-btn py-1.5 px-3 text-xs" data-view="results">
               <i data-lucide="calculator" class="w-3.5 h-3.5 text-blue-500"></i>
@@ -637,9 +654,9 @@
               <i data-lucide="zap" class="w-3.5 h-3.5 text-amber-500"></i>
               <span>Idea Convergence</span>
             </button>
-            <button id="tabNavScanners" class="nav-tab-btn py-1.5 px-3 text-xs hidden" data-view="scanners">
+            <button id="tabNavScanners" class="nav-tab-btn py-1.5 px-3 text-xs" data-view="scanners">
               <i data-lucide="scan" class="w-3.5 h-3.5 text-emerald-500"></i>
-              <span>Curated Scanners</span>
+              <span>Ready Scanners</span>
             </button>
           </div>
 
@@ -820,6 +837,10 @@
             <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
             <h1 class="text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">Market Overview Dashboard
             </h1>
+            <button type="button" data-tool-guide="overview" aria-label="How to read Market Overview Dashboard" title="How to read &amp; use this tool"
+              class="tool-guide-btn inline-flex items-center justify-center w-6 h-6 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 transition-colors cursor-pointer shrink-0">
+              <i data-lucide="info" class="w-3.5 h-3.5"></i>
+            </button>
             <span
               class="px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-300">Live
               Hub</span>
@@ -900,6 +921,48 @@
             <span class="text-[10px] text-slate-400 font-sans font-bold">Institutional Bias:</span>
             <span id="overviewInstNetBadge"
               class="px-2 py-0.5 rounded-full text-[9px] font-black bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">--</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2b-ii. Terminal Pulse Overview (Ready Scanners, Top Custom Sectors, Watchlist Earnings Beats) -->
+      <div id="overviewTerminalPulseGrid" class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xs flex flex-col justify-between space-y-3">
+          <div class="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+            <div>
+              <h3 class="text-xs font-bold text-slate-900 dark:text-white tracking-tight">Ready Scanners Highlights</h3>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400">Weinstein Stage 2 &amp; breakout setups</p>
+            </div>
+            <button type="button" onclick="switchView('scanners')" class="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer whitespace-nowrap">Open Scanners &rarr;</button>
+          </div>
+          <div id="ovPulseScanners" class="space-y-2 text-xs">
+            <div class="text-slate-400 dark:text-slate-500 py-3 text-center">Loading scanner signals...</div>
+          </div>
+        </div>
+
+        <div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xs flex flex-col justify-between space-y-3">
+          <div class="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+            <div>
+              <h3 class="text-xs font-bold text-slate-900 dark:text-white tracking-tight">Top Custom Sectors (10W &amp; PAT)</h3>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400">Equal-weighted momentum &amp; earnings leaders</p>
+            </div>
+            <button type="button" onclick="switchView('sectorTracker')" class="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer whitespace-nowrap">Sector Tracker &rarr;</button>
+          </div>
+          <div id="ovPulseSectors" class="space-y-2 text-xs">
+            <div class="text-slate-400 dark:text-slate-500 py-3 text-center">Loading sector leaders...</div>
+          </div>
+        </div>
+
+        <div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xs flex flex-col justify-between space-y-3">
+          <div class="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+            <div>
+              <h3 class="text-xs font-bold text-slate-900 dark:text-white tracking-tight">Watchlist Earnings Beats</h3>
+              <p id="ovPulseCoverageNote" class="text-[11px] text-slate-500 dark:text-slate-400">Latest quarterly disclosures in your lists</p>
+            </div>
+            <button type="button" onclick="window.CustomAnalytics?.openResultAnalysisForList('watchlist', state.activeWlId || state.watchlists?.[0]?.id)" class="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer whitespace-nowrap">Result Analysis &rarr;</button>
+          </div>
+          <div id="ovPulseWatchlistResults" class="space-y-2 text-xs">
+            <div class="text-slate-400 dark:text-slate-500 py-3 text-center">Loading watchlist earnings...</div>
           </div>
         </div>
       </div>
@@ -1594,12 +1657,26 @@
           <div>
             <div class="flex items-center gap-2">
               <h2 class="text-base font-bold text-slate-900 dark:text-white tracking-tight">Watchlists Overview</h2>
+              <button type="button" data-tool-guide="watchlist" aria-label="How to read Watchlists Overview" title="How to read &amp; use this tool"
+                class="tool-guide-btn inline-flex items-center justify-center w-6 h-6 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 transition-colors cursor-pointer shrink-0">
+                <i data-lucide="info" class="w-3.5 h-3.5"></i>
+              </button>
               <span class="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
               <span id="wlComparisonTotalCountBadge" class="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">Tracked</span>
             </div>
             <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Click any watchlist row to inspect its composition, or switch to Indexes for Weinstein Stage Analysis, QoQ/YoY earnings &amp; CWIP intelligence</p>
           </div>
-          <div class="flex items-center gap-2 shrink-0">
+          <div class="flex items-center gap-2 flex-wrap shrink-0">
+            <button type="button" onclick="window.CustomAnalytics?.openResultAnalysisForList('watchlist', state.activeWlId || state.watchlists?.[0]?.id)"
+              class="px-3 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800/60 text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0">
+              <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i>
+              <span>Analyze Results &rarr;</span>
+            </button>
+            <button type="button" onclick="switchView('filings')"
+              class="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0">
+              <i data-lucide="newspaper" class="w-3.5 h-3.5"></i>
+              <span>Deals &amp; Filings</span>
+            </button>
             <button type="button" onclick="setWatchlistSubTab('indexes')"
               class="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0">
               <i data-lucide="bar-chart-3" class="w-3.5 h-3.5"></i>
@@ -1651,6 +1728,10 @@
             <div>
               <div class="flex items-center gap-2">
                 <h2 class="text-base font-bold text-slate-900 dark:text-white tracking-tight">Watchlist Custom Indexes</h2>
+                <button type="button" data-tool-guide="watchlist" aria-label="How to read Watchlist Custom Indexes" title="How to read &amp; use this tool"
+                  class="tool-guide-btn inline-flex items-center justify-center w-6 h-6 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 transition-colors cursor-pointer shrink-0">
+                  <i data-lucide="info" class="w-3.5 h-3.5"></i>
+                </button>
                 <span class="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
                 <span id="wlCustomIndexCountBadge" class="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">0 Indexes</span>
               </div>
@@ -1693,9 +1774,15 @@
               <button type="button" onclick="setWatchlistSubTab('indexes')"
                 class="text-indigo-600 dark:text-indigo-400 hover:underline font-semibold cursor-pointer">View Index &amp; Stage →</button>
             </div>
-            <h1 class="text-xl font-bold text-slate-900 dark:text-white tracking-tight">
-              <span id="activeWlNameDisplay">Nifty 50 Giants</span>
-            </h1>
+            <div class="flex items-center gap-2">
+              <h1 class="text-xl font-bold text-slate-900 dark:text-white tracking-tight">
+                <span id="activeWlNameDisplay">Nifty 50 Giants</span>
+              </h1>
+              <button type="button" data-tool-guide="watchlist" aria-label="How to read Watchlists" title="How to read &amp; use this tool"
+                class="tool-guide-btn inline-flex items-center justify-center w-6 h-6 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 transition-colors cursor-pointer shrink-0">
+                <i data-lucide="info" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
             <p id="activeWlDescDisplay" class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Core index heavyweights across banking, energy and IT
             </p>
@@ -1703,6 +1790,18 @@
 
           <!-- Watchlist Actions -->
           <div class="flex flex-wrap items-center gap-2">
+            <!-- Analyze Results for Active Watchlist -->
+            <button type="button" onclick="window.CustomAnalytics?.openResultAnalysisForList('watchlist', state.activeWlId)"
+              class="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/60 text-xs font-bold rounded-xl transition-colors cursor-pointer">
+              <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i>
+              <span>Analyze Results &rarr;</span>
+            </button>
+            <!-- Deals & Filings Shortcut -->
+            <button type="button" onclick="switchView('filings')"
+              class="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-xl transition-colors cursor-pointer">
+              <i data-lucide="newspaper" class="w-3.5 h-3.5"></i>
+              <span>Deals &amp; Filings</span>
+            </button>
             <!-- Add Stock to Watchlist Button -->
             <button id="openAddStockModalBtn"
               class="inline-flex items-center gap-1.5 px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-sm transition-colors cursor-pointer">
@@ -2067,6 +2166,10 @@
             <div>
               <div class="flex items-center gap-2">
                 <h2 class="text-base font-bold text-slate-900 dark:text-white tracking-tight">Portfolio Custom Indexes</h2>
+                <button type="button" data-tool-guide="portfolio" aria-label="How to read Portfolio Custom Indexes" title="How to read &amp; use this tool"
+                  class="tool-guide-btn inline-flex items-center justify-center w-6 h-6 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 transition-colors cursor-pointer shrink-0">
+                  <i data-lucide="info" class="w-3.5 h-3.5"></i>
+                </button>
                 <span class="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
                 <span id="portCustomIndexCountBadge" class="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">0 Indexes</span>
               </div>
@@ -2100,12 +2203,26 @@
           <div>
             <div class="flex items-center gap-2">
               <h2 class="text-base font-bold text-slate-900 dark:text-white tracking-tight">Portfolios Overview</h2>
+              <button type="button" data-tool-guide="portfolio" aria-label="How to read Portfolios Overview" title="How to read &amp; use this tool"
+                class="tool-guide-btn inline-flex items-center justify-center w-6 h-6 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 transition-colors cursor-pointer shrink-0">
+                <i data-lucide="info" class="w-3.5 h-3.5"></i>
+              </button>
               <span class="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
               <span id="portfolioComparisonTotalCountBadge" class="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">Tracked</span>
             </div>
             <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Click any portfolio row to inspect its composition, or switch to Indexes for Weinstein Stage Analysis, QoQ/YoY earnings &amp; CWIP intelligence</p>
           </div>
-          <div class="flex items-center gap-2 shrink-0">
+          <div class="flex items-center gap-2 flex-wrap shrink-0">
+            <button type="button" onclick="window.CustomAnalytics?.openResultAnalysisForList('portfolio', state.activePortId || state.portfolios?.[0]?.id)"
+              class="px-3 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800/60 text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0">
+              <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i>
+              <span>Analyze Results &rarr;</span>
+            </button>
+            <button type="button" onclick="switchView('filings')"
+              class="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0">
+              <i data-lucide="newspaper" class="w-3.5 h-3.5"></i>
+              <span>Deals &amp; Filings</span>
+            </button>
             <button type="button" onclick="setPortfolioSubTab('indexes')"
               class="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0">
               <i data-lucide="bar-chart-3" class="w-3.5 h-3.5"></i>
@@ -2167,9 +2284,15 @@
               <button type="button" onclick="setPortfolioSubTab('indexes')"
                 class="text-indigo-600 dark:text-indigo-400 hover:underline font-semibold cursor-pointer">View Index &amp; Stage →</button>
             </div>
-            <h1 class="text-xl font-bold text-slate-900 dark:text-white tracking-tight">
-              <span id="activePortNameDisplay">Core Alpha Compounders</span>
-            </h1>
+            <div class="flex items-center gap-2">
+              <h1 class="text-xl font-bold text-slate-900 dark:text-white tracking-tight">
+                <span id="activePortNameDisplay">Core Alpha Compounders</span>
+              </h1>
+              <button type="button" data-tool-guide="portfolio" aria-label="How to read Portfolios" title="How to read &amp; use this tool"
+                class="tool-guide-btn inline-flex items-center justify-center w-6 h-6 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 transition-colors cursor-pointer shrink-0">
+                <i data-lucide="info" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
             <p id="activePortDescDisplay" class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               High ROCE capital compounders with clean balance sheets
             </p>
@@ -2177,6 +2300,18 @@
 
           <!-- Portfolio Actions -->
           <div class="flex flex-wrap items-center gap-2">
+            <!-- Analyze Results for Active Portfolio -->
+            <button type="button" onclick="window.CustomAnalytics?.openResultAnalysisForList('portfolio', state.activePortId)"
+              class="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/60 text-xs font-bold rounded-xl transition-colors cursor-pointer">
+              <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i>
+              <span>Analyze Results &rarr;</span>
+            </button>
+            <!-- Deals & Filings Shortcut -->
+            <button type="button" onclick="switchView('filings')"
+              class="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-xl transition-colors cursor-pointer">
+              <i data-lucide="newspaper" class="w-3.5 h-3.5"></i>
+              <span>Deals &amp; Filings</span>
+            </button>
             <!-- Add Stock to Portfolio Button -->
             <button id="openAddStockPortBtn"
               class="inline-flex items-center gap-1.5 px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-sm transition-colors cursor-pointer">
@@ -2594,9 +2729,154 @@
     </div>
 
     <!-- ============================================================== -->
+    <!-- VIEW: RESULT ANALYSIS (CUSTOM SECTOR → SUB-SECTOR → COMPANY)   -->
+    <!-- ============================================================== -->
+    <div id="viewResultAnalysis" class="hidden space-y-4">
+      <!-- Unified Quarterly Earnings Suite Bar -->
+      <div class="flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-slate-900 rounded-xl px-4 py-2.5 border border-slate-200 dark:border-slate-800">
+        <div class="inline-flex items-center gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs">
+          <button type="button" onclick="switchView('resultAnalysis')" class="px-2.5 py-1 rounded-md font-bold bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-300 shadow-2xs cursor-pointer">Result Analysis</button>
+          <button type="button" onclick="switchView('results')" class="px-2.5 py-1 rounded-md font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer">Quarterly Results</button>
+          <button type="button" onclick="switchView('growthMatrix')" class="px-2.5 py-1 rounded-md font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer">Growth Matrix</button>
+          <button type="button" onclick="switchView('pead')" class="px-2.5 py-1 rounded-md font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer">PEAD Terminal</button>
+        </div>
+        <div id="earningsCoverageBanner" data-earnings-coverage-bar class="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+          NSE Results Coverage: Loading...
+        </div>
+      </div>
+
+      <section class="bg-white dark:bg-slate-900 rounded-xl p-5 border border-slate-200 dark:border-slate-800 space-y-4">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div class="space-y-1">
+            <div class="flex items-center gap-2">
+              <h1 class="text-xl font-bold text-slate-900 dark:text-white tracking-tight">Result Analysis</h1>
+              <button type="button" data-tool-guide="resultAnalysis" aria-label="How to read Result Analysis" title="How to read &amp; use this tool"
+                class="tool-guide-btn inline-flex items-center justify-center w-6 h-6 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 transition-colors cursor-pointer shrink-0">
+                <i data-lucide="info" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+            <p id="raHeaderMeta" class="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+              Custom Sector &amp; Sub-Sector earnings breakdown with YoY, QoQ, and Disclosure Study Scores
+            </p>
+          </div>
+          <div class="flex items-center gap-2 flex-wrap shrink-0">
+            <button type="button" onclick="toggleAllResultAnalysisNodes(true)"
+              class="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer whitespace-nowrap">
+              Expand All
+            </button>
+            <button type="button" onclick="toggleAllResultAnalysisNodes(false)"
+              class="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer whitespace-nowrap">
+              Collapse All
+            </button>
+            <button type="button" onclick="exportResultAnalysisCsv()"
+              class="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i>
+              <span>Export CSV</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Disclosure Filters & Score Tier Strip (Synced with Quarterly Results) -->
+        <div class="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2.5">
+            <div class="flex items-center gap-1.5 flex-wrap" id="raQuarterButtons">
+              <span class="text-xs font-medium text-slate-500 dark:text-slate-400 mr-1">Quarter:</span>
+              <button type="button" data-qtr="all" onclick="setResultAnalysisQuarter('all')"
+                class="ra-qtr-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-950 cursor-pointer whitespace-nowrap">All</button>
+              <button type="button" data-qtr="Q2 FY27" onclick="setResultAnalysisQuarter('Q2 FY27')"
+                class="ra-qtr-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer whitespace-nowrap">Q2 FY27</button>
+              <button type="button" data-qtr="H1 FY27" onclick="setResultAnalysisQuarter('H1 FY27')"
+                class="ra-qtr-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer whitespace-nowrap">H1 FY27</button>
+              <button type="button" data-qtr="Q1 FY27" onclick="setResultAnalysisQuarter('Q1 FY27')"
+                class="ra-qtr-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer whitespace-nowrap">Q1 FY27</button>
+            </div>
+
+            <div class="flex items-center gap-2 flex-wrap">
+              <select id="raScoreTierSelect" onchange="setResultAnalysisScoreTier(this.value)"
+                class="px-2.5 py-1.5 text-xs font-medium rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer">
+                <option value="all">Score: All (0-100)</option>
+                <option value="elite">Elite (&ge; 80)</option>
+                <option value="high">High Growth (65-79)</option>
+                <option value="neutral">Neutral (45-64)</option>
+                <option value="low">Underperforming (&lt; 45)</option>
+              </select>
+              <button type="button" onclick="resetResultAnalysisFilters()"
+                class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer whitespace-nowrap">
+                Reset Filters
+              </button>
+            </div>
+          </div>
+
+          <!-- Disclosure Study Strategy Filter Buttons -->
+          <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5" id="raStrategyButtons">
+            <span class="text-xs font-medium text-slate-500 dark:text-slate-400 mr-1 whitespace-nowrap shrink-0">Disclosure Filter:</span>
+            <button type="button" data-strat="all" onclick="setResultAnalysisStrategy('all')" class="ra-strat-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-950 cursor-pointer whitespace-nowrap shrink-0">All</button>
+            <button type="button" data-strat="study" onclick="setResultAnalysisStrategy('study')" class="ra-strat-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer whitespace-nowrap shrink-0">Study Focus</button>
+            <button type="button" data-strat="turnaround" onclick="setResultAnalysisStrategy('turnaround')" class="ra-strat-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer whitespace-nowrap shrink-0">Turnarounds</button>
+            <button type="button" data-strat="margin_exp" onclick="setResultAnalysisStrategy('margin_exp')" class="ra-strat-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer whitespace-nowrap shrink-0">Margin Expansion</button>
+            <button type="button" data-strat="leverage" onclick="setResultAnalysisStrategy('leverage')" class="ra-strat-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer whitespace-nowrap shrink-0">Op Leverage</button>
+            <button type="button" data-strat="growth" onclick="setResultAnalysisStrategy('growth')" class="ra-strat-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer whitespace-nowrap shrink-0">High Growth</button>
+            <button type="button" data-strat="qoq_growth" onclick="setResultAnalysisStrategy('qoq_growth')" class="ra-strat-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer whitespace-nowrap shrink-0">QoQ Growth</button>
+            <button type="button" data-strat="pe_contract" onclick="setResultAnalysisStrategy('pe_contract')" class="ra-strat-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer whitespace-nowrap shrink-0">P/E Contraction</button>
+            <button type="button" data-strat="max_intersection" onclick="setResultAnalysisStrategy('max_intersection')" class="ra-strat-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer whitespace-nowrap shrink-0">Max Intersection</button>
+          </div>
+        </div>
+
+        <!-- Unified Cross-Filter Bar -->
+        <div id="raCrossFilterMount" class="pt-3 border-t border-slate-100 dark:border-slate-800"></div>
+      </section>
+
+      <!-- KPI Summary Strip -->
+      <div id="raSummaryStrip" class="grid grid-cols-2 lg:grid-cols-4 gap-3"></div>
+
+      <!-- Hierarchical Sortable Table -->
+      <section class="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+        <div class="px-5 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+          <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">Sector &rarr; Sub-Sector &rarr; Company Quarterly Results</span>
+          <span id="raTableCountText" class="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">Loading...</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-slate-50 dark:bg-slate-950/60 text-slate-500 dark:text-slate-400 text-[11px] border-b border-slate-200 dark:border-slate-800 font-semibold select-none">
+                <th onclick="sortResultAnalysisBy('name')" class="py-2.5 px-4 cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">Sector / Industry / Company <span data-rasort="name" class="ml-0.5 text-slate-400"></span></th>
+                <th onclick="sortResultAnalysisBy('rev_yoy')" class="py-2.5 px-2.5 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">Rev YoY <span data-rasort="rev_yoy" class="ml-0.5 text-slate-400"></span></th>
+                <th onclick="sortResultAnalysisBy('rev_qoq')" class="py-2.5 px-2.5 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">Rev QoQ <span data-rasort="rev_qoq" class="ml-0.5 text-slate-400"></span></th>
+                <th onclick="sortResultAnalysisBy('ebitda_yoy')" class="py-2.5 px-2.5 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">Op.Prof YoY <span data-rasort="ebitda_yoy" class="ml-0.5 text-slate-400"></span></th>
+                <th onclick="sortResultAnalysisBy('ebitda_qoq')" class="py-2.5 px-2.5 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">Op.Prof QoQ <span data-rasort="ebitda_qoq" class="ml-0.5 text-slate-400"></span></th>
+                <th onclick="sortResultAnalysisBy('pat_yoy')" class="py-2.5 px-2.5 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">PAT YoY <span data-rasort="pat_yoy" class="ml-0.5 text-slate-400"></span></th>
+                <th onclick="sortResultAnalysisBy('pat_qoq')" class="py-2.5 px-2.5 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">PAT QoQ <span data-rasort="pat_qoq" class="ml-0.5 text-slate-400"></span></th>
+                <th onclick="sortResultAnalysisBy('opm')" class="py-2.5 px-2.5 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">OPM / bps <span data-rasort="opm" class="ml-0.5 text-slate-400"></span></th>
+                <th onclick="sortResultAnalysisBy('score')" class="py-2.5 px-2.5 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">Score <span data-rasort="score" class="ml-0.5 text-slate-400"></span></th>
+                <th class="py-2.5 px-2.5 text-left whitespace-nowrap">Disclosure Signals</th>
+                <th onclick="sortResultAnalysisBy('mcap')" class="py-2.5 px-4 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">MCap / %Pos <span data-rasort="mcap" class="ml-0.5 text-slate-400"></span></th>
+              </tr>
+            </thead>
+            <tbody id="raTableBody" class="divide-y divide-slate-100 dark:divide-slate-800/80"></tbody>
+          </table>
+        </div>
+        <div id="raEmptyState" class="hidden py-12 text-center text-xs text-slate-500 dark:text-slate-400">
+          No quarterly disclosures match the selected filters.
+        </div>
+      </section>
+    </div>
+
+    <!-- ============================================================== -->
     <!-- VIEW: QUARTERLY RESULTS DISCLOSURES & EARNINGS HIGHLIGHTS      -->
     <!-- ============================================================== -->
-    <div id="viewResults" class="hidden space-y-6">
+    <div id="viewResults" class="hidden space-y-5">
+      <!-- Unified Quarterly Earnings Suite Bar -->
+      <div class="flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-slate-900 rounded-xl px-4 py-2.5 border border-slate-200 dark:border-slate-800">
+        <div class="inline-flex items-center gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs">
+          <button type="button" onclick="switchView('resultAnalysis')" class="px-2.5 py-1 rounded-md font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer">Result Analysis</button>
+          <button type="button" onclick="switchView('results')" class="px-2.5 py-1 rounded-md font-bold bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-300 shadow-2xs cursor-pointer">Quarterly Results</button>
+          <button type="button" onclick="switchView('growthMatrix')" class="px-2.5 py-1 rounded-md font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer">Growth Matrix</button>
+          <button type="button" onclick="switchView('pead')" class="px-2.5 py-1 rounded-md font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer">PEAD Terminal</button>
+        </div>
+        <div data-earnings-coverage-bar class="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+          NSE Results Coverage: Loading...
+        </div>
+      </div>
 
       <!-- Results Header Control Strip -->
       <section
@@ -2608,8 +2888,14 @@
                 <i data-lucide="calculator" class="w-5 h-5"></i>
               </span>
               <div>
-                <h1 class="text-xl font-black text-slate-900 dark:text-white tracking-tight">Quarterly Results
-                  Disclosures</h1>
+                <div class="flex items-center gap-2">
+                  <h1 class="text-xl font-black text-slate-900 dark:text-white tracking-tight">Quarterly Results
+                    Disclosures</h1>
+                  <button type="button" data-tool-guide="results" aria-label="How to read Quarterly Results Disclosures" title="How to read &amp; use this tool"
+                    class="tool-guide-btn inline-flex items-center justify-center w-6 h-6 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 transition-colors cursor-pointer shrink-0">
+                    <i data-lucide="info" class="w-3.5 h-3.5"></i>
+                  </button>
+                </div>
                 <p class="text-xs text-slate-500 dark:text-slate-400">Authentic quarterly earnings highlights formatted
                   in widget style matching exchange filings.</p>
               </div>
@@ -2871,7 +3157,20 @@
     <!-- ============================================================== -->
     <!-- VIEW: EARNINGS GROWTH MATRIX & STUDY RATING DISTRIBUTION       -->
     <!-- ============================================================== -->
-    <div id="viewGrowthMatrix" class="hidden space-y-6">
+    <div id="viewGrowthMatrix" class="hidden space-y-5">
+      <!-- Unified Quarterly Earnings Suite Bar -->
+      <div class="flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-slate-900 rounded-xl px-4 py-2.5 border border-slate-200 dark:border-slate-800">
+        <div class="inline-flex items-center gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs">
+          <button type="button" onclick="switchView('resultAnalysis')" class="px-2.5 py-1 rounded-md font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer">Result Analysis</button>
+          <button type="button" onclick="switchView('results')" class="px-2.5 py-1 rounded-md font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer">Quarterly Results</button>
+          <button type="button" onclick="switchView('growthMatrix')" class="px-2.5 py-1 rounded-md font-bold bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-300 shadow-2xs cursor-pointer">Growth Matrix</button>
+          <button type="button" onclick="switchView('pead')" class="px-2.5 py-1 rounded-md font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer">PEAD Terminal</button>
+        </div>
+        <div data-earnings-coverage-bar class="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+          NSE Results Coverage: Loading...
+        </div>
+      </div>
+
       <section id="resultsChartsSection"
         class="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
         <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
@@ -2880,8 +3179,14 @@
               <i data-lucide="scatter-chart" class="w-4 h-4"></i>
             </span>
             <div>
-              <h3 class="text-sm font-black text-slate-900 dark:text-white">Earnings Growth Matrix &amp; Study Rating
-                Distribution</h3>
+              <div class="flex items-center gap-2">
+                <h3 class="text-sm font-black text-slate-900 dark:text-white">Earnings Growth Matrix &amp; Study Rating
+                  Distribution</h3>
+                <button type="button" data-tool-guide="growthMatrix" aria-label="How to read Earnings Growth Matrix" title="How to read &amp; use this tool"
+                  class="tool-guide-btn inline-flex items-center justify-center w-6 h-6 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 transition-colors cursor-pointer shrink-0">
+                  <i data-lucide="info" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
               <p class="text-[11px] text-slate-400">Interactive scatter analysis of Revenue YoY % vs PAT YoY % and Study
                 Score tier distribution across announcements.</p>
             </div>
@@ -3036,49 +3341,78 @@
             </div>
           </div>
 
-          <!-- Custom Filters: Market Cap, Sector, Watchlist, Portfolio -->
-          <div class="flex flex-wrap items-center justify-between gap-2.5 pt-1">
-            <div class="flex items-center gap-2 flex-wrap text-xs">
-              <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Filters:</span>
+          <!-- Custom Filters: Taxonomy Mode Toggle (Index vs Custom), Watchlist, Portfolio & Cross-Filters -->
+          <div class="space-y-2.5 pt-1">
+            <div class="flex flex-wrap items-center justify-between gap-2.5">
+              <div class="flex items-center gap-2 flex-wrap text-xs">
+                <!-- Mutually Exclusive Taxonomy Pill Switch (Zero Overlap) -->
+                <div class="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700" role="group" aria-label="Sector Taxonomy">
+                  <button type="button" id="gmTaxModeIndex" onclick="setGrowthMatrixTaxonomyMode('index')"
+                    class="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs transition-colors cursor-pointer whitespace-nowrap">
+                    Index Sectors
+                  </button>
+                  <button type="button" id="gmTaxModeCustom" onclick="setGrowthMatrixTaxonomyMode('custom')"
+                    class="px-2.5 py-1 rounded-md text-[11px] font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer whitespace-nowrap">
+                    Custom Sectors
+                  </button>
+                </div>
 
-              <!-- Market Cap Filter -->
-              <select id="resultsMatrixCapFilter" onchange="handleResultsMatrixFilters()"
-                class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer focus:ring-1 focus:ring-blue-500">
-                <option value="ALL">All Market Caps</option>
-                <option value="LARGE">Large Cap (&gt; ₹25,000 Cr)</option>
-                <option value="MID">Mid Cap (₹5,000 - ₹25,000 Cr)</option>
-                <option value="SMALL">Small Cap (&lt; ₹5,000 Cr)</option>
-              </select>
+                <!-- Mode A: Index-Led Controls (All Market Caps + All Sectors) -->
+                <div id="gmIndexTaxonomyControls" class="inline-flex items-center gap-2 flex-wrap">
+                  <select id="resultsMatrixCapFilter" onchange="handleResultsMatrixFilters()"
+                    class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer focus:ring-1 focus:ring-blue-500">
+                    <option value="ALL">All Market Caps</option>
+                    <option value="LARGE">Large Cap (&gt; ₹25,000 Cr)</option>
+                    <option value="MID">Mid Cap (₹5,000 - ₹25,000 Cr)</option>
+                    <option value="SMALL">Small Cap (&lt; ₹5,000 Cr)</option>
+                  </select>
 
-              <!-- Sector Filter -->
-              <select id="resultsMatrixSectorFilter" onchange="handleResultsMatrixFilters()"
-                class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer focus:ring-1 focus:ring-blue-500">
-                <option value="ALL">All Sectors</option>
-              </select>
+                  <select id="resultsMatrixSectorFilter" onchange="handleResultsMatrixFilters()"
+                    class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer focus:ring-1 focus:ring-blue-500">
+                    <option value="ALL">All Sectors</option>
+                  </select>
+                </div>
 
-              <!-- Watchlist Filter -->
-              <select id="resultsMatrixWatchlistFilter" onchange="handleResultsMatrixFilters()"
-                class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer focus:ring-1 focus:ring-blue-500">
-                <option value="ALL">All Watchlists</option>
-              </select>
+                <!-- Mode B: Custom PDF Sector & Sub-Sector Controls (Strictly Disjoint) -->
+                <div id="gmCustomTaxonomyControls" class="hidden inline-flex items-center gap-2 flex-wrap">
+                  <select id="resultsMatrixCustomSectorFilter" onchange="handleGrowthMatrixCustomSectorChange()"
+                    class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer focus:ring-1 focus:ring-blue-500">
+                    <option value="ALL">All Custom Sectors</option>
+                  </select>
 
-              <!-- Portfolio Filter -->
-              <select id="resultsMatrixPortfolioFilter" onchange="handleResultsMatrixFilters()"
-                class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer focus:ring-1 focus:ring-blue-500">
-                <option value="ALL">All Portfolios</option>
-              </select>
+                  <select id="resultsMatrixCustomSubSectorFilter" onchange="handleResultsMatrixFilters()"
+                    class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer focus:ring-1 focus:ring-blue-500">
+                    <option value="ALL">All Sub-Sectors</option>
+                  </select>
+                </div>
+
+                <!-- Watchlist Filter (Unchanged, active in both modes) -->
+                <select id="resultsMatrixWatchlistFilter" onchange="handleResultsMatrixFilters()"
+                  class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer focus:ring-1 focus:ring-blue-500">
+                  <option value="ALL">All Watchlists</option>
+                </select>
+
+                <!-- Portfolio Filter (Unchanged, active in both modes) -->
+                <select id="resultsMatrixPortfolioFilter" onchange="handleResultsMatrixFilters()"
+                  class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer focus:ring-1 focus:ring-blue-500">
+                  <option value="ALL">All Portfolios</option>
+                </select>
+              </div>
+
+              <!-- Active Matrix Count -->
+              <div class="flex items-center gap-1.5 shrink-0">
+                <span id="matrixVisibleCount"
+                  class="px-2 py-0.5 rounded font-mono font-bold text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">-</span>
+                <button type="button" onclick="resetGrowthMatrixSliders()"
+                  class="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                  title="Reset Filters &amp; Zoom">
+                  <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
             </div>
 
-            <!-- Active Matrix Count -->
-            <div class="flex items-center gap-1.5 shrink-0">
-              <span id="matrixVisibleCount"
-                class="px-2 py-0.5 rounded font-mono font-bold text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">-</span>
-              <button type="button" onclick="resetGrowthMatrixSliders()"
-                class="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
-                title="Reset Filters &amp; Zoom">
-                <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
-              </button>
-            </div>
+            <!-- Cross-Filter Bar for Growth Matrix (Index, Company, MCap Min/Max + 6 Buckets) -->
+            <div id="gmCrossFilterMount" class="pt-2 border-t border-slate-200/60 dark:border-slate-800/80"></div>
           </div>
 
           <!-- Interactive 4-Quadrant Viewport with Full Width & Responsive Height -->
@@ -3203,7 +3537,20 @@
     <!-- ============================================================== -->
     <!-- VIEW: POST-EARNINGS ANNOUNCEMENT DRIFT (PEAD) INTELLIGENCE      -->
     <!-- ============================================================== -->
-    <div id="viewPead" class="hidden space-y-6">
+    <div id="viewPead" class="hidden space-y-5">
+      <!-- Unified Quarterly Earnings Suite Bar -->
+      <div class="flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-slate-900 rounded-xl px-4 py-2.5 border border-slate-200 dark:border-slate-800">
+        <div class="inline-flex items-center gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs">
+          <button type="button" onclick="switchView('resultAnalysis')" class="px-2.5 py-1 rounded-md font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer">Result Analysis</button>
+          <button type="button" onclick="switchView('results')" class="px-2.5 py-1 rounded-md font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer">Quarterly Results</button>
+          <button type="button" onclick="switchView('growthMatrix')" class="px-2.5 py-1 rounded-md font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer">Growth Matrix</button>
+          <button type="button" onclick="switchView('pead')" class="px-2.5 py-1 rounded-md font-bold bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-300 shadow-2xs cursor-pointer">PEAD Terminal</button>
+        </div>
+        <div data-earnings-coverage-bar class="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+          NSE Results Coverage: Loading...
+        </div>
+      </div>
+
       <section id="resultsPeadSection"
         class="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
         <!-- Header -->
@@ -3219,6 +3566,10 @@
                 <h3 class="text-sm font-black text-slate-900 dark:text-white">
                   Post-Earnings Announcement Drift (PEAD) Intelligence Terminal
                 </h3>
+                <button type="button" data-tool-guide="pead" aria-label="How to read PEAD Intelligence Terminal" title="How to read &amp; use this tool"
+                  class="tool-guide-btn inline-flex items-center justify-center w-6 h-6 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 transition-colors cursor-pointer shrink-0">
+                  <i data-lucide="info" class="w-3.5 h-3.5"></i>
+                </button>
                 <span id="peadCountBadge"
                   class="text-xs px-2 py-0.5 rounded-full font-mono font-bold bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300">0
                   Announcements</span>
@@ -3376,6 +3727,9 @@
             </div>
           </div>
         </div>
+
+        <!-- Unified Cross-Filter Bar for PEAD -->
+        <div id="peadCrossFilterMount" class="pt-3 border-t border-slate-100 dark:border-slate-800"></div>
 
         <!-- PEAD Active Filter Chips -->
         <div id="peadFilterChips" class="hidden flex-wrap items-center gap-1.5 pt-1 text-xs"></div>
@@ -3768,6 +4122,10 @@
             <h1 class="text-xl font-black text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
               <i data-lucide="bell" class="w-5 h-5 text-blue-600"></i>
               Corporate Filings &amp; Announcements
+              <button type="button" data-tool-guide="filings" aria-label="How to read Corporate Filings" title="How to read &amp; use this tool"
+                class="tool-guide-btn inline-flex items-center justify-center w-6 h-6 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 transition-colors cursor-pointer shrink-0">
+                <i data-lucide="info" class="w-3.5 h-3.5"></i>
+              </button>
             </h1>
             <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
               Direct real-time feed from official National Stock Exchange of India (NSE) &amp; Bombay Stock Exchange
@@ -3871,6 +4229,10 @@
             <h1 class="text-2xl font-black text-slate-900 dark:text-white tracking-tight flex items-center gap-2 mt-1">
               <i data-lucide="arrow-left-right" class="w-6 h-6 text-blue-600"></i>
               Bulk &amp; Block Deals Intelligence
+              <button type="button" data-tool-guide="deals" aria-label="How to read Bulk &amp; Block Deals" title="How to read &amp; use this tool"
+                class="tool-guide-btn inline-flex items-center justify-center w-6 h-6 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 transition-colors cursor-pointer shrink-0">
+                <i data-lucide="info" class="w-3.5 h-3.5"></i>
+              </button>
             </h1>
             <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
               Exchange-verified large trades (&gt;0.5% equity or &gt;₹10 Cr block window) from National Stock Exchange
@@ -4252,6 +4614,10 @@
             <h1 class="text-2xl font-black text-slate-900 dark:text-white tracking-tight flex items-center gap-2 mt-1">
               <i data-lucide="bar-chart-2" class="w-6 h-6 text-indigo-600"></i>
               All Indices Tracker
+              <button type="button" data-tool-guide="indices" aria-label="How to read All Indices Tracker" title="How to read &amp; use this tool"
+                class="tool-guide-btn inline-flex items-center justify-center w-6 h-6 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 transition-colors cursor-pointer shrink-0">
+                <i data-lucide="info" class="w-3.5 h-3.5"></i>
+              </button>
             </h1>
             <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
               Live tracking across major NSE &amp; BSE benchmarks and sectoral indices with Day, 1-Week, 1-Month, and
@@ -4445,6 +4811,10 @@
                 class="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 dark:text-white">
                 NIFTY 50
               </h1>
+              <button type="button" data-tool-guide="indexDetail" aria-label="How to read Index Detail" title="How to read &amp; use this tool"
+                class="tool-guide-btn inline-flex items-center justify-center w-6 h-6 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 transition-colors cursor-pointer shrink-0">
+                <i data-lucide="info" class="w-3.5 h-3.5"></i>
+              </button>
               <span id="idxDetailPageSymbol"
                 class="px-2.5 py-0.5 rounded-md text-xs font-bold uppercase tracking-wider bg-indigo-100 text-indigo-800 dark:bg-indigo-900/60 dark:text-indigo-300 font-mono">
                 ^NSEI
@@ -4681,6 +5051,10 @@
               </span>
               <h2 class="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">Market Breadth
                 &amp; Participation</h2>
+              <button type="button" data-tool-guide="breadth" aria-label="How to read Market Breadth" title="How to read &amp; use this tool"
+                class="tool-guide-btn inline-flex items-center justify-center w-6 h-6 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 transition-colors cursor-pointer shrink-0">
+                <i data-lucide="info" class="w-3.5 h-3.5"></i>
+              </button>
               <span id="breadthRegimeBadge"
                 class="px-2.5 py-0.5 text-xs font-black rounded-lg bg-rose-100 text-rose-700 dark:bg-rose-950/80 dark:text-rose-400 border border-rose-200 dark:border-rose-900/60">
                 Severe Bearish Drift
@@ -4722,6 +5096,23 @@
             <span id="refreshTimestamp-breadth"
               class="hidden text-[10px] text-slate-400 dark:text-slate-500 font-medium"></span>
           </div>
+        </div>
+      </section>
+
+      <!-- Custom Sector Breadth Leaders & Regime-Aware Ready Scanners Quick Links -->
+      <section id="breadthCustomCrossSection" class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-2xs space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+          <div>
+            <h3 class="text-xs font-bold text-slate-900 dark:text-white tracking-tight">Custom Sector 40W Breadth &amp; Regime Scanners</h3>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400">Top Custom Sectors by % above 40W EMA plus direct Ready Scanners aligned with today&apos;s market regime</p>
+          </div>
+          <div id="breadthScannerQuickLinks" class="flex flex-wrap items-center gap-2 text-xs">
+            <button type="button" onclick="switchView('sectorTracker'); setTimeout(()=>window.setSectorTrackerSectionMode?.('ema_breadth'),40)" class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold cursor-pointer">Full Sector EMA Breadth &rarr;</button>
+            <button type="button" onclick="switchView('scanners')" class="px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800/60 font-semibold cursor-pointer">Ready Scanners &rarr;</button>
+          </div>
+        </div>
+        <div id="breadthCustomSectorSummary" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+          <div class="col-span-full text-slate-400 text-center py-2">Loading custom sector breadth...</div>
         </div>
       </section>
 
@@ -5264,327 +5655,507 @@
     </div>
 
     <!-- ============================================================== -->
-    <!-- VIEW 3D: CURATED STRATEGY SCANNERS (READY-TO-USE STRATEGIES) -->
+    <!-- VIEW 3D: READY SCANNERS HUB (INSTITUTIONAL SCANNER CATALOG)    -->
     <!-- ============================================================== -->
-    <div id="viewScanners" class="hidden space-y-6">
+    <div id="viewScanners" class="hidden space-y-4">
 
-      <!-- Top Header & Controller Banner -->
-      <section
-        class="bg-white dark:bg-slate-900 rounded-2xl p-6 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <div class="flex items-center gap-2.5">
-              <span class="p-2 rounded-xl bg-blue-100 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400">
-                <i data-lucide="scan" class="w-5 h-5"></i>
-              </span>
-              <h2 class="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">Curated Strategy
-                Scanners</h2>
-              <span id="scannersActiveBadge"
-                class="px-2.5 py-0.5 text-xs font-black rounded-lg bg-blue-100 text-blue-700 dark:bg-blue-950/80 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-                Large Cap Trend
-              </span>
-              <span
-                class="px-2 py-0.5 text-xs font-mono font-bold rounded-lg bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                11 Quantitative Models
-              </span>
+      <!-- Top Header & Universe Controls -->
+      <section class="bg-white dark:bg-slate-900 rounded-xl p-5 border border-slate-200 dark:border-slate-800 space-y-4">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div class="space-y-1 min-w-0">
+            <div class="flex items-center gap-2">
+              <h2 class="text-xl font-bold text-slate-900 dark:text-white tracking-tight">Ready Scanners</h2>
+              <button type="button" data-tool-guide="scanners" aria-label="How to read Ready Scanners"
+                class="tool-guide-btn inline-flex items-center justify-center w-6 h-6 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 transition-colors cursor-pointer shrink-0">
+                <i data-lucide="info" class="w-3.5 h-3.5"></i>
+              </button>
             </div>
-            <p id="scannersDesc" class="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-3xl">
-              Ready-to-use institutional quantitative screening templates based on Stan Weinstein Stage 2 breakouts,
-              Mark Minervini trend templates, institutional DII accumulation, and momentum leadership.
+            <p class="text-xs text-slate-500 dark:text-slate-400 max-w-3xl">
+              Full-market quantitative screening library across NSE Mainboard and SME equities — surface turning-point divergence pivots, VCP &amp; uncharted-high bases, Stan Weinstein cycle flips, delivery surges, quarterly earnings accelerations, and ownership shifts, or stack multiple scans with AND logic.
             </p>
-            <!-- Real-time Active Strategy Formula & Logic Guide Banner -->
-            <div id="scannersLogicBox"
-              class="mt-2.5 p-2.5 rounded-xl bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200/70 dark:border-blue-900/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-              <div class="flex items-center gap-2 flex-wrap">
-                <span
-                  class="px-2 py-0.5 rounded text-[10px] font-mono font-black bg-blue-600 text-white uppercase tracking-wider">Formula</span>
-                <span id="scannersActiveFormula"
-                  class="font-mono text-[11px] text-blue-900 dark:text-blue-200 font-bold">CMP &gt; 50 EMA &gt; 200
-                  EMA</span>
-              </div>
-              <div class="text-[11px] text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
-                <i data-lucide="info" class="w-3.5 h-3.5 text-blue-500 shrink-0"></i>
-                <span id="scannersActiveHowItWorks">Hover over any strategy pill or column header to view complete
-                  quantitative logic.</span>
-              </div>
-            </div>
+            <p id="rsHeaderMeta" class="text-[11px] text-slate-400 dark:text-slate-500 font-mono tabular-nums">
+              Loading full-market quantitative scans across NSE &amp; SME equities...
+            </p>
           </div>
 
-          <div class="flex items-center gap-2.5 self-end sm:self-auto flex-wrap">
+          <div class="flex items-center gap-2.5 flex-wrap shrink-0">
             <span id="refreshTimestamp-scanners"
-              class="hidden text-[10px] text-slate-400 dark:text-slate-500 font-medium"></span>
-            <button onclick="openCurrentScannerDrawer()"
-              class="px-3.5 py-2 rounded-xl text-xs font-bold text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/60 hover:bg-purple-100 dark:hover:bg-purple-900/60 transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs"
-              title="Open active scanner data in right slide-over overlay">
-              <i data-lucide="sidebar" class="w-3.5 h-3.5"></i>
-              <span>Overlay View</span>
-            </button>
-            <button onclick="exportScannersCsv()"
-              class="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs"
-              title="Export current filtered scanner results to CSV">
-              <i data-lucide="download" class="w-3.5 h-3.5"></i>
-              <span>Export CSV</span>
-            </button>
-            <button onclick="loadMarketBreadthView(true)"
-              class="px-3.5 py-2 rounded-xl text-xs font-bold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs"
-              title="Refresh Scanners Dataset">
+              class="hidden text-[11px] text-slate-400 dark:text-slate-500 font-mono tabular-nums"></span>
+            <select id="rsUniverseSelect"
+              class="px-3 py-1.5 text-xs bg-white dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-medium focus:outline-none focus:border-slate-400 dark:focus:border-slate-500 cursor-pointer">
+              <option value="ALL_NSE_PLUS_SME">Universe: All NSE + SME</option>
+              <option value="ALL_NSE_EQ">Universe: All NSE Mainboard</option>
+              <option value="LIQUID_1CR">Universe: Liquid (&gt; ₹1 Cr/day)</option>
+              <option value="NIFTY_500">Universe: Nifty 500</option>
+            </select>
+            <button id="rsRefreshBtn" type="button" onclick="loadScannersView(true)"
+              class="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0">
               <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
               <span>Refresh</span>
             </button>
           </div>
         </div>
+
+        <!-- 3-Pillar Featured Insights (Convergence/Divergence, Setups & Stages, Recent Base Changes) -->
+        <div class="pt-3 border-t border-slate-100 dark:border-slate-800/80 space-y-3">
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-3" id="rsThreePillarsGrid">
+            <!-- Populated dynamically with live counts for the 3 shortlisted turning-point & setup pillars -->
+          </div>
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+              <span class="font-semibold text-slate-700 dark:text-slate-300">Stan Weinstein Stage Cycle &amp; Recent Base Changes</span>
+              <span>Click any stage or transition to inspect stocks in overlay</span>
+            </div>
+            <div id="rsWeinsteinStrip" class="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2">
+              <!-- Populated dynamically -->
+            </div>
+          </div>
+        </div>
       </section>
 
-      <!-- Strategy Scanners Main Workstation -->
-      <section
-        class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden space-y-4 p-5">
-
-        <!-- Fast Strategy Scanner Directory: Click to Open Overlay on Right Hand Side -->
-        <div
-          class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800 space-y-3">
-          <div class="flex items-center justify-between">
-            <div class="flex items-center gap-2">
-              <span class="p-1 rounded-lg bg-purple-600 text-white shadow-2xs">
-                <i data-lucide="layers" class="w-3.5 h-3.5"></i>
-              </span>
-              <div>
-                <span class="font-extrabold text-xs text-slate-900 dark:text-white">Quick Scanner Directory &bull;
-                  One-Click Right Overlay</span>
-                <span class="text-[10px] text-slate-400 block">Click any scanner below to inspect complete constituents
-                  with overlay information &amp; formula</span>
-              </div>
-            </div>
-            <span
-              class="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-950/70 text-purple-700 dark:text-purple-300">
-              17 Quant Models
-            </span>
-          </div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2">
-            <!-- 0. Most Matched Scanners (Multi-Confluence) -->
-            <button type="button" onclick="openScannerDrawer('most_matched_scans')"
-              class="p-2.5 rounded-xl bg-gradient-to-r from-purple-50 to-indigo-50/70 dark:from-purple-950/40 dark:to-indigo-950/30 border border-purple-300 dark:border-purple-800 hover:border-purple-500 text-left cursor-pointer transition-all hover:shadow-xs group flex items-center justify-between">
-              <div>
-                <div class="font-black text-xs text-purple-700 dark:text-purple-300 flex items-center gap-1">
-                  <span>★</span> <span>Most Matched Scans</span>
-                </div>
-                <div class="text-[10px] text-slate-500 dark:text-slate-400 font-sans">Multi-Scanner Confluence Leaders
-                </div>
-              </div>
-              <span
-                class="text-[10px] font-bold text-purple-600 dark:text-purple-400 opacity-80 group-hover:opacity-100 transition-opacity">Open
-                ↗</span>
-            </button>
-
-            <!-- 1. Investor Prime Focus List -->
-            <button type="button" onclick="openScannerDrawer('investor_prime')"
-              class="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-200/80 dark:border-amber-800/60 hover:border-amber-400 text-left cursor-pointer transition-all hover:shadow-xs group flex items-center justify-between">
-              <div>
-                <div class="font-black text-xs text-amber-700 dark:text-amber-400 flex items-center gap-1">
-                  <span>★</span> <span>Investor Prime Focus</span>
-                </div>
-                <div class="text-[10px] text-slate-400 font-sans">Sector &gt; 50% 40W + Smart Money</div>
-              </div>
-              <span
-                class="text-[10px] font-bold text-amber-600 opacity-60 group-hover:opacity-100 transition-opacity">Open
-                ↗</span>
-            </button>
-
-            <!-- 2. 40W EMA Accumulation Zone -->
-            <button type="button" onclick="openScannerDrawer('accumulation_zone')"
-              class="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-blue-200/80 dark:border-blue-800/60 hover:border-blue-400 text-left cursor-pointer transition-all hover:shadow-xs group flex items-center justify-between">
-              <div>
-                <div class="font-black text-xs text-blue-700 dark:text-blue-400 flex items-center gap-1">
-                  <span>🎯</span> <span>40W Accumulation Zone</span>
-                </div>
-                <div class="text-[10px] text-slate-400 font-sans">0% to +8% of 40W EMA Floor</div>
-              </div>
-              <span
-                class="text-[10px] font-bold text-blue-600 opacity-60 group-hover:opacity-100 transition-opacity">Open
-                ↗</span>
-            </button>
-
-            <!-- 3. Float Absorption -->
-            <button type="button" onclick="openScannerDrawer('float_absorption')"
-              class="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-teal-200/80 dark:border-teal-800/60 hover:border-teal-400 text-left cursor-pointer transition-all hover:shadow-xs group flex items-center justify-between">
-              <div>
-                <div class="font-black text-xs text-teal-700 dark:text-teal-400 flex items-center gap-1">
-                  <span>🌊</span> <span>Float Absorption</span>
-                </div>
-                <div class="text-[10px] text-slate-400 font-sans">Shrinking Public Retail Float</div>
-              </div>
-              <span
-                class="text-[10px] font-bold text-teal-600 opacity-60 group-hover:opacity-100 transition-opacity">Open
-                ↗</span>
-            </button>
-
-            <!-- 4. Promoters Increasing -->
-            <button type="button" onclick="openScannerDrawer('promoter_increasing')"
-              class="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-emerald-200/80 dark:border-emerald-800/60 hover:border-emerald-400 text-left cursor-pointer transition-all hover:shadow-xs group flex items-center justify-between">
-              <div>
-                <div class="font-black text-xs text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
-                  <span>🏛️</span> <span>Promoter Buying</span>
-                </div>
-                <div class="text-[10px] text-slate-400 font-sans">Expanding Insider Ownership</div>
-              </div>
-              <span
-                class="text-[10px] font-bold text-emerald-600 opacity-60 group-hover:opacity-100 transition-opacity">Open
-                ↗</span>
-            </button>
-
-            <!-- 5. FII Accumulation -->
-            <button type="button" onclick="openScannerDrawer('fii_increasing')"
-              class="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-indigo-200/80 dark:border-indigo-800/60 hover:border-indigo-400 text-left cursor-pointer transition-all hover:shadow-xs group flex items-center justify-between">
-              <div>
-                <div class="font-black text-xs text-indigo-700 dark:text-indigo-400 flex items-center gap-1">
-                  <span>🌐</span> <span>FII Accumulation</span>
-                </div>
-                <div class="text-[10px] text-slate-400 font-sans">Global Institutional Inflow</div>
-              </div>
-              <span
-                class="text-[10px] font-bold text-indigo-600 opacity-60 group-hover:opacity-100 transition-opacity">Open
-                ↗</span>
-            </button>
-
-            <!-- 6. DII Buying -->
-            <button type="button" onclick="openScannerDrawer('dii_increasing')"
-              class="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-purple-200/80 dark:border-purple-800/60 hover:border-purple-400 text-left cursor-pointer transition-all hover:shadow-xs group flex items-center justify-between">
-              <div>
-                <div class="font-black text-xs text-purple-700 dark:text-purple-400 flex items-center gap-1">
-                  <span>🏦</span> <span>DII / MF Buying</span>
-                </div>
-                <div class="text-[10px] text-slate-400 font-sans">Mutual Fund SIP Inflows</div>
-              </div>
-              <span
-                class="text-[10px] font-bold text-purple-600 opacity-60 group-hover:opacity-100 transition-opacity">Open
-                ↗</span>
-            </button>
-
-            <!-- 7. Minervini Stage 2 -->
-            <button type="button" onclick="openScannerDrawer('minervini')"
-              class="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-blue-400 text-left cursor-pointer transition-all hover:shadow-xs group flex items-center justify-between">
-              <div>
-                <div class="font-black text-xs text-slate-900 dark:text-white flex items-center gap-1">
-                  <span>📈</span> <span>Minervini Trend</span>
-                </div>
-                <div class="text-[10px] text-slate-400 font-sans">Stage 2 Volatility Contraction</div>
-              </div>
-              <span
-                class="text-[10px] font-bold text-blue-600 opacity-60 group-hover:opacity-100 transition-opacity">Open
-                ↗</span>
-            </button>
-
-            <!-- 8. Stage 2 Breakouts -->
-            <button type="button" onclick="openScannerDrawer('stage2_entered')"
-              class="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-blue-400 text-left cursor-pointer transition-all hover:shadow-xs group flex items-center justify-between">
-              <div>
-                <div class="font-black text-xs text-slate-900 dark:text-white flex items-center gap-1">
-                  <span>🚀</span> <span>Fresh Breakouts</span>
-                </div>
-                <div class="text-[10px] text-slate-400 font-sans">Weinstein Stage 2 Cross</div>
-              </div>
-              <span
-                class="text-[10px] font-bold text-blue-600 opacity-60 group-hover:opacity-100 transition-opacity">Open
-                ↗</span>
-            </button>
-          </div>
+      <!-- Sticky Multi-Scan Combine Bar (visible when >= 1 scan is selected) -->
+      <section id="rsCombineBar"
+        class="hidden sticky top-2 z-20 bg-slate-900 dark:bg-slate-800 text-white rounded-xl px-4 py-3 border border-slate-700 flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div class="flex items-center gap-2 flex-wrap min-w-0">
+          <span class="text-[11px] font-semibold text-slate-300 shrink-0">Combining (AND):</span>
+          <div id="rsCombineList" class="flex items-center gap-1.5 flex-wrap"></div>
+          <span id="rsCombineCountText" class="text-xs font-mono tabular-nums text-emerald-400 font-semibold ml-1 whitespace-nowrap"></span>
         </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button type="button" onclick="openCombinedReadyScanners()"
+            class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-colors cursor-pointer whitespace-nowrap shrink-0">
+            View Combined Stocks
+          </button>
+          <button type="button" onclick="clearCombinedReadyScanners()"
+            class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-700 transition-colors cursor-pointer whitespace-nowrap shrink-0">
+            Clear
+          </button>
+        </div>
+      </section>
 
-        <!-- Advanced Filters Toolbar -->
-        <div
-          class="flex flex-wrap items-center justify-between gap-3 bg-slate-50 dark:bg-slate-800/40 p-3 rounded-xl border border-slate-100 dark:border-slate-800">
-          <div class="flex flex-wrap items-center gap-2.5">
-            <!-- Search -->
-            <div class="relative">
+      <!-- ============================================================ -->
+      <!-- SUB-VIEW A: READY SCANNERS CATALOG                           -->
+      <!-- ============================================================ -->
+      <div id="readyScannersCatalogWrap" class="space-y-4">
+
+        <!-- Search, Sentiment & Category Filter Bar -->
+        <section class="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <!-- Scan Search -->
+            <div class="relative flex-1 max-w-md">
               <i data-lucide="search" class="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i>
-              <input type="text" id="scannersSearchInput" placeholder="Search ticker or company..."
-                data-quant-tooltip="scanners_search"
-                class="pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 focus:border-blue-500 focus:outline-none w-44 sm:w-56 font-medium text-slate-900 dark:text-white placeholder:text-slate-400">
+              <input type="text" id="rsCatalogSearch" placeholder="Search 126 models (e.g. VCP, Stage 2, divergence, Uncharted, ROCE, FII)..."
+                class="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-700 focus:border-slate-400 dark:focus:border-slate-500 focus:outline-none text-slate-900 dark:text-slate-100 placeholder:text-slate-400">
             </div>
 
-            <!-- Sector Filter -->
-            <select id="scannersSectorSelect" data-quant-tooltip="scanners_sector_filter"
-              class="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-semibold focus:outline-none focus:border-blue-500 cursor-pointer">
-              <option value="ALL">All Sectors</option>
-            </select>
-
-            <!-- Market Cap Filter -->
-            <select id="scannersCapSelect" data-quant-tooltip="scanners_cap_filter"
-              class="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-semibold focus:outline-none focus:border-blue-500 cursor-pointer">
-              <option value="ALL">All Market Caps</option>
-              <option value="large_cap">Large Cap (&gt; ₹25k Cr)</option>
-              <option value="mid_cap">Mid Cap (₹5k - ₹25k Cr)</option>
-              <option value="small_cap">Small Cap (&lt; ₹5k Cr)</option>
-            </select>
-
-            <!-- Day Change Filter -->
-            <select id="scannersChangeSelect" data-quant-tooltip="scanners_change_filter"
-              class="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-semibold focus:outline-none focus:border-blue-500 cursor-pointer">
-              <option value="ALL">All Price Moves</option>
-              <option value="gt_5">&gt; +5% Gainers</option>
-              <option value="gt_2">&gt; +2% Gainers</option>
-              <option value="pos">Advancing (&gt; 0%)</option>
-              <option value="neg">Declining (&lt; 0%)</option>
-            </select>
+            <!-- Sentiment Segmented Control + Count -->
+            <div class="flex items-center gap-3 flex-wrap">
+              <div id="rsSentimentGroup" class="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-50 dark:bg-slate-950">
+                <button type="button" data-sentiment="ALL" onclick="setReadyScanSentiment('ALL')"
+                  class="rs-sent-btn px-2.5 py-1 rounded-md text-xs font-semibold bg-white dark:bg-slate-800 text-slate-900 dark:text-white cursor-pointer whitespace-nowrap">All</button>
+                <button type="button" data-sentiment="Bullish" onclick="setReadyScanSentiment('Bullish')"
+                  class="rs-sent-btn px-2.5 py-1 rounded-md text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 cursor-pointer whitespace-nowrap">Bullish</button>
+                <button type="button" data-sentiment="Neutral" onclick="setReadyScanSentiment('Neutral')"
+                  class="rs-sent-btn px-2.5 py-1 rounded-md text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 cursor-pointer whitespace-nowrap">Neutral</button>
+                <button type="button" data-sentiment="Bearish" onclick="setReadyScanSentiment('Bearish')"
+                  class="rs-sent-btn px-2.5 py-1 rounded-md text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer whitespace-nowrap">Bearish</button>
+              </div>
+              <span id="rsVisibleScanCount" class="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap">-- scans</span>
+            </div>
           </div>
 
-          <div class="flex items-center gap-2">
-            <!-- Sort Filter -->
-            <select id="scannersSortSelect" data-quant-tooltip="scanners_sort_filter"
-              class="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-semibold focus:outline-none focus:border-blue-500 cursor-pointer">
-              <option value="day_desc">Sort: Day % (High to Low)</option>
-              <option value="day_asc">Sort: Day % (Low to High)</option>
-              <option value="mcap_desc">Sort: Market Cap (Largest)</option>
-              <option value="high52_desc">Sort: Nearest 52W High</option>
-              <option value="pe_asc">Sort: P/E (Lowest)</option>
-            </select>
+          <!-- Horizontal Category Tabs -->
+          <div id="rsCategoryTabs" class="flex items-center gap-1 overflow-x-auto pb-1 border-t border-slate-100 dark:border-slate-800/80 pt-2.5">
+            <!-- Populated dynamically -->
+          </div>
+        </section>
 
-            <span id="scannersCountBadge"
-              class="text-xs px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 font-bold border border-blue-200/50 dark:border-blue-900/50 whitespace-nowrap">
-              -- Stocks
+        <!-- Loading State -->
+        <div id="rsCatalogLoading" class="hidden bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 py-14 text-center">
+          <div class="inline-block animate-spin rounded-full h-5 w-5 border-2 border-slate-900 dark:border-white border-t-transparent mb-2.5"></div>
+          <p class="text-xs text-slate-500 dark:text-slate-400">Computing 126 quantitative scans across the NSE &amp; SME stock universe...</p>
+        </div>
+
+        <!-- Grouped Scanner Cards Container -->
+        <div id="rsCatalogGrid" class="space-y-6">
+          <!-- Populated dynamically -->
+        </div>
+
+        <!-- Empty Catalog State -->
+        <div id="rsCatalogEmpty" class="hidden bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 py-12 text-center space-y-2">
+          <p class="text-sm font-medium text-slate-700 dark:text-slate-200">No scans match your current filters.</p>
+          <p class="text-xs text-slate-500 dark:text-slate-400">Try clearing the search box, switching sentiment to All, or selecting another category.</p>
+        </div>
+      </div>
+
+      <!-- ============================================================ -->
+      <!-- OVERLAY: SCAN CONSTITUENTS DRILL-DOWN MODAL (NO PAGE PUSH)   -->
+      <!-- ============================================================ -->
+      <div id="readyScannersDetailWrap"
+        class="hidden fixed inset-0 z-[120] flex items-center justify-end bg-slate-950/60 backdrop-blur-[2px]"
+        onclick="if(event.target === this) closeReadyScannerDetail()">
+        <section
+          class="relative w-full max-w-[1280px] h-full bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden"
+          onclick="event.stopPropagation()">
+
+          <!-- Sticky Overlay Header -->
+          <div class="px-5 py-4 border-b border-slate-200 dark:border-slate-800 space-y-3 shrink-0 bg-white dark:bg-slate-900">
+            <div class="flex flex-col md:flex-row md:items-start justify-between gap-3">
+              <div class="space-y-1 min-w-0">
+                <div class="flex items-baseline gap-2.5 flex-wrap">
+                  <h3 id="rsDetailTitle" class="text-lg font-bold text-slate-900 dark:text-white tracking-tight">Scanner Name</h3>
+                  <span id="rsDetailSentiment" class="text-xs font-semibold">Bullish</span>
+                  <span class="text-slate-300 dark:text-slate-700">&middot;</span>
+                  <span id="rsDetailMatchMeta" class="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">0 stocks</span>
+                </div>
+                <p id="rsDetailDesc" class="text-xs text-slate-500 dark:text-slate-400 max-w-3xl"></p>
+                <div class="text-[11px] font-mono text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 rounded-lg px-2.5 py-1 inline-block max-w-full overflow-x-auto">
+                  <span class="text-slate-400 dark:text-slate-500 mr-1.5">Rule:</span>
+                  <span id="rsDetailFormula">--</span>
+                </div>
+              </div>
+
+              <div class="flex items-center gap-2 shrink-0 flex-wrap">
+                <button id="rsDetailFollowBtn" type="button" onclick="toggleFollowActiveDetailScan()"
+                  class="px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
+                  <i data-lucide="bookmark" class="w-3.5 h-3.5"></i>
+                  <span>Follow</span>
+                </button>
+                <button id="rsDetailCombineBtn" type="button" onclick="toggleCombineActiveDetailScan()"
+                  class="px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
+                  <i data-lucide="layers" class="w-3.5 h-3.5"></i>
+                  <span>Combine</span>
+                </button>
+                <button type="button" onclick="exportScannersCsv()"
+                  class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
+                  <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                  <span>Export CSV</span>
+                </button>
+                <button type="button" onclick="closeReadyScannerDetail()" aria-label="Close overlay"
+                  class="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer">
+                  <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+              </div>
+            </div>
+
+            <!-- Table Filters Toolbar -->
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <div class="relative">
+                  <i data-lucide="search" class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400"></i>
+                  <input type="text" id="scannersSearchInput" placeholder="Filter ticker or company..."
+                    class="pl-8 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-700 focus:border-slate-400 dark:focus:border-slate-500 focus:outline-none w-44 text-slate-900 dark:text-white placeholder:text-slate-400">
+                </div>
+
+                <select id="scannersSectorSelect"
+                  class="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-medium focus:outline-none cursor-pointer">
+                  <option value="ALL">All Sectors</option>
+                </select>
+
+                <select id="rsDetailSegmentSelect"
+                  class="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-medium focus:outline-none cursor-pointer">
+                  <option value="ALL">All Segments</option>
+                  <option value="MAINBOARD">NSE Mainboard</option>
+                  <option value="SME">NSE SME</option>
+                </select>
+
+                <select id="rsDetailStageSelect"
+                  class="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-medium focus:outline-none cursor-pointer">
+                  <option value="ALL">All Stages</option>
+                  <option value="1">Stage 1 (Basing)</option>
+                  <option value="2">Stage 2 (Advancing)</option>
+                  <option value="3">Stage 3 (Topping)</option>
+                  <option value="4">Stage 4 (Declining)</option>
+                </select>
+              </div>
+
+              <div class="flex items-center gap-2">
+                <select id="scannersSortSelect"
+                  class="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-medium focus:outline-none cursor-pointer">
+                  <option value="rs_desc">Sort: RS Rank (High-Low)</option>
+                  <option value="mcap_desc">Sort: Market Cap (High-Low)</option>
+                  <option value="turnover_desc">Sort: 20D Turnover</option>
+                  <option value="day_desc">Sort: 1D % (High-Low)</option>
+                  <option value="day_asc">Sort: 1D % (Low-High)</option>
+                  <option value="ret1m_desc">Sort: 1M % (High-Low)</option>
+                  <option value="vol_desc">Sort: Volume Ratio</option>
+                  <option value="high52_asc">Sort: Nearest 52W High</option>
+                  <option value="rsi_asc">Sort: Daily RSI (Low-High)</option>
+                  <option value="rsi_desc">Sort: Daily RSI (High-Low)</option>
+                </select>
+                <span id="scannersCountBadge" class="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap">0 shown</span>
+              </div>
+            </div>
+
+            <!-- Cross-Filter Bar Inside Ready Scanners Overlay -->
+            <div id="rsCrossFilterMount" class="pt-2 border-t border-slate-100 dark:border-slate-800/80"></div>
+          </div>
+
+          <!-- Scrollable Constituent Table -->
+          <div class="flex-1 overflow-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead class="sticky top-0 z-10 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 select-none">
+                <tr class="text-slate-500 dark:text-slate-400 text-[11px] font-semibold">
+                  <th onclick="sortReadyScannersByColumn('symbol')" class="py-2.5 px-4 cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">Stock <span data-rssort="symbol" class="ml-0.5"></span></th>
+                  <th onclick="sortReadyScannersByColumn('day_pct')" class="py-2.5 px-3 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">CMP / 1D% <span data-rssort="day_pct" class="ml-0.5"></span></th>
+                  <th onclick="sortReadyScannersByColumn('ret_1m')" class="py-2.5 px-3 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">1W% / 1M% <span data-rssort="ret_1m" class="ml-0.5"></span></th>
+                  <th onclick="sortReadyScannersByColumn('mcap_cr')" class="py-2.5 px-3 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">MCap (Cr) <span data-rssort="mcap_cr" class="ml-0.5"></span></th>
+                  <th onclick="sortReadyScannersByColumn('rs_rank')" class="py-2.5 px-3 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">RS Rank <span data-rssort="rs_rank" class="ml-0.5"></span></th>
+                  <th onclick="sortReadyScannersByColumn('stage')" class="py-2.5 px-3 text-left cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">Weinstein Stage <span data-rssort="stage" class="ml-0.5"></span></th>
+                  <th onclick="sortReadyScannersByColumn('rsi_d')" class="py-2.5 px-3 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">RSI (D / W) <span data-rssort="rsi_d" class="ml-0.5"></span></th>
+                  <th onclick="sortReadyScannersByColumn('vol_ratio')" class="py-2.5 px-3 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">Vol Ratio <span data-rssort="vol_ratio" class="ml-0.5"></span></th>
+                  <th onclick="sortReadyScannersByColumn('dist_52w_high')" class="py-2.5 px-3 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">52W Dist <span data-rssort="dist_52w_high" class="ml-0.5"></span></th>
+                  <th onclick="sortReadyScannersByColumn('turnover_cr')" class="py-2.5 px-3 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">20D Turn <span data-rssort="turnover_cr" class="ml-0.5"></span></th>
+                  <th class="py-2.5 px-4 text-right whitespace-nowrap">Chart</th>
+                </tr>
+              </thead>
+              <tbody id="scannersTableBody" class="divide-y divide-slate-100 dark:divide-slate-800/80">
+                <!-- Populated dynamically -->
+              </tbody>
+            </table>
+
+            <!-- Show More Footer -->
+            <div id="rsDetailMoreWrap" class="hidden py-3 px-4 border-t border-slate-100 dark:border-slate-800 text-center">
+              <button type="button" onclick="showAllReadyScannerRows()"
+                class="px-4 py-1.5 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer">
+                Show all matching stocks
+              </button>
+            </div>
+
+            <div id="scannersEmpty" class="hidden py-12 text-center text-slate-500 dark:text-slate-400 text-xs">
+              No stocks currently match this scan and the selected filters.
+            </div>
+          </div>
+        </section>
+      </div>
+
+    </div>
+
+    <!-- ============================================================== -->
+    <!-- VIEW: CUSTOM SECTOR TRACKER (EQUAL-WEIGHTED COMPOSITE INDEX)   -->
+    <!-- ============================================================== -->
+    <div id="viewSectorTracker" class="hidden space-y-4">
+      <section class="bg-white dark:bg-slate-900 rounded-xl p-5 border border-slate-200 dark:border-slate-800 space-y-4">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div class="space-y-1">
+            <div class="flex items-center gap-2">
+              <h1 class="text-xl font-bold text-slate-900 dark:text-white tracking-tight">Custom Sector Tracker</h1>
+              <button type="button" data-tool-guide="sectorTracker" aria-label="How to read Custom Sector Tracker"
+                class="tool-guide-btn inline-flex items-center justify-center w-6 h-6 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 transition-colors cursor-pointer shrink-0">
+                <i data-lucide="info" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+            <p class="text-xs text-slate-500 dark:text-slate-400">
+              Tracks composite 10-week, 20-week, and 40-week trend returns, constituent 10W/20W/40W moving-average price levels, and quarterly Sales growth, PAT growth, OPM %, ROE/ROCE, and valuation medians across custom sectors and sub-sectors.
+            </p>
+            <p id="stHeaderMeta" class="text-[11px] text-slate-400 dark:text-slate-500 font-mono tabular-nums">
+              Loading equal-weighted 10W/20W/40W price &amp; fundamental composites across 35 custom sectors...
+            </p>
+          </div>
+          <div class="flex items-center gap-2 flex-wrap shrink-0">
+            <!-- Section Mode: Performance & Fundamentals vs EMA Breadth & 52W Rotation -->
+            <div class="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700">
+              <button type="button" id="stSectionModePerf" onclick="setSectorTrackerSectionMode('perf')"
+                class="px-2.5 py-1 rounded-md text-xs font-semibold bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs cursor-pointer whitespace-nowrap">
+                Performance &amp; Results
+              </button>
+              <button type="button" id="stSectionModeEma" onclick="setSectorTrackerSectionMode('ema_breadth')"
+                class="px-2.5 py-1 rounded-md text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer whitespace-nowrap">
+                EMA Breadth &amp; 52W
+              </button>
+            </div>
+            <!-- Weighting Segmented Control (Equal-Weighted Default) -->
+            <div class="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700">
+              <button type="button" id="stWeightEqual" onclick="setSectorTrackerWeighting('equal')"
+                class="px-2.5 py-1 rounded-md text-xs font-semibold bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs cursor-pointer whitespace-nowrap">
+                Equal-Weighted
+              </button>
+              <button type="button" id="stWeightMcap" onclick="setSectorTrackerWeighting('mcap')"
+                class="px-2.5 py-1 rounded-md text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer whitespace-nowrap">
+                MCap-Weighted
+              </button>
+            </div>
+            <button type="button" id="stSyncFundBtn" onclick="triggerFreshFundamentalsSync()"
+              class="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              title="Fetch fresh P/E, D/E & Market Cap via yfinance for unpopulated stocks">
+              <i data-lucide="database" class="w-3.5 h-3.5"></i>
+              <span id="stSyncFundBtnLabel">Sync Fresh Fundamentals</span>
+            </button>
+            <button type="button" onclick="loadSectorTrackerView(true)"
+              class="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
+              <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+              <span>Refresh</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Unified Cross-Filter Bar -->
+        <div id="stCrossFilterMount" class="pt-3 border-t border-slate-100 dark:border-slate-800"></div>
+      </section>
+
+      <!-- Summary KPI Strip -->
+      <div id="stSummaryCards" class="grid grid-cols-2 lg:grid-cols-4 gap-3"></div>
+
+      <!-- Sectors Master Table (Performance & Fundamentals) -->
+      <section id="stPerfSection" class="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+        <div class="px-5 py-3 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5 flex-wrap">
+            <span class="text-xs font-semibold text-slate-800 dark:text-slate-200">Custom Sector Performance &amp; Valuation</span>
+            <span class="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
+            <span id="stTableCount" class="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400"></span>
+          </div>
+          <div class="flex items-center gap-2.5 flex-wrap">
+            <!-- Hierarchy vs Flat Sub-Sector Mode Switcher -->
+            <div class="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700">
+              <button type="button" id="stModeHierarchy" onclick="setSectorTrackerViewMode('hierarchy')"
+                class="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs cursor-pointer whitespace-nowrap">
+                By Sector
+              </button>
+              <button type="button" id="stModeSubsectors" onclick="setSectorTrackerViewMode('subsectors')"
+                class="px-2.5 py-1 rounded-md text-[11px] font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer whitespace-nowrap">
+                All Sub-Sectors
+              </button>
+            </div>
+            <button type="button" id="stExpandAllBtn" onclick="toggleAllSectorTrackerNodes()"
+              class="px-2.5 py-1 rounded-md text-[11px] font-medium text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap">
+              Expand All
+            </button>
+            <span id="stCoverageNote" class="text-[11px] font-mono tabular-nums text-slate-400 hidden xl:inline">
+              Medians shown when &ge;20% report (&ge;25% P/E, D/E) · BFSI D/E: N/A
             </span>
           </div>
         </div>
 
-        <!-- Scanners Table -->
-        <div class="overflow-x-auto rounded-xl border border-slate-100 dark:border-slate-800">
+        <div class="overflow-x-auto">
           <table class="w-full text-left border-collapse text-xs">
             <thead>
-              <tr
-                class="bg-slate-50/80 dark:bg-slate-800/50 text-slate-400 text-[11px] uppercase tracking-wider border-b border-slate-100 dark:border-slate-800 font-semibold">
-                <th class="py-3 px-4 cursor-help" data-quant-tooltip="col_symbol">
-                  <span class="inline-flex items-center gap-1">Symbol / Company &amp; Sector <i data-lucide="info"
-                      class="w-3 h-3 text-slate-400"></i></span>
-                </th>
-                <th class="py-3 px-3 text-right cursor-help" data-quant-tooltip="col_cmp">
-                  <span class="inline-flex items-center justify-end gap-1">CMP &amp; Day % <i data-lucide="info"
-                      class="w-3 h-3 text-slate-400"></i></span>
-                </th>
-                <th class="py-3 px-3 text-center cursor-help" data-quant-tooltip="col_trend_emas">
-                  <span class="inline-flex items-center justify-center gap-1">Trend &amp; EMAs (20/50/200) <i
-                      data-lucide="info" class="w-3 h-3 text-slate-400"></i></span>
-                </th>
-                <th class="py-3 px-3 text-left cursor-help">
-                  <span class="inline-flex items-center gap-1">Confluent Scanners</span>
-                </th>
-                <th class="py-3 px-3 text-right cursor-help" data-quant-tooltip="col_valuation">
-                  <span class="inline-flex items-center justify-end gap-1">Valuation (P/E &amp; ROE) <i
-                      data-lucide="info" class="w-3 h-3 text-slate-400"></i></span>
-                </th>
-                <th class="py-3 px-4 text-center">Action</th>
+              <tr class="bg-slate-50 dark:bg-slate-950/60 text-slate-500 dark:text-slate-400 text-[11px] border-b border-slate-200 dark:border-slate-800 font-semibold select-none">
+                <th onclick="sortSectorTrackerBy('name')" class="py-2.5 px-3 cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap"><span id="stColNameHeader">Sector / Sub-Sector</span> <span data-stsort="name" class="ml-0.5"></span></th>
+                <th onclick="sortSectorTrackerBy('stock_count')" class="py-2.5 px-2 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">Cos <span data-stsort="stock_count" class="ml-0.5"></span></th>
+                <th onclick="sortSectorTrackerBy('total_mcap_cr')" class="py-2.5 px-2 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">Total MCap <span data-stsort="total_mcap_cr" class="ml-0.5"></span></th>
+                <th onclick="sortSectorTrackerBy('ret_10w')" class="py-2.5 px-2 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">10W % <span data-stsort="ret_10w" class="ml-0.5"></span></th>
+                <th onclick="sortSectorTrackerBy('ret_20w')" class="py-2.5 px-2 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">20W % <span data-stsort="ret_20w" class="ml-0.5"></span></th>
+                <th onclick="sortSectorTrackerBy('ret_40w')" class="py-2.5 px-2 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">40W % <span data-stsort="ret_40w" class="ml-0.5"></span></th>
+                <th onclick="sortSectorTrackerBy('median_sales_yoy')" class="py-2.5 px-2 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">Sales YoY <span data-stsort="median_sales_yoy" class="ml-0.5"></span></th>
+                <th onclick="sortSectorTrackerBy('median_pat_yoy')" class="py-2.5 px-2 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">PAT YoY <span data-stsort="median_pat_yoy" class="ml-0.5"></span></th>
+                <th onclick="sortSectorTrackerBy('median_opm')" class="py-2.5 px-2 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">OPM % <span data-stsort="median_opm" class="ml-0.5"></span></th>
+                <th onclick="sortSectorTrackerBy('median_roe')" class="py-2.5 px-2 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">ROE / ROCE <span data-stsort="median_roe" class="ml-0.5"></span></th>
+                <th onclick="sortSectorTrackerBy('median_pe')" class="py-2.5 px-2 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">Med P/E <span data-stsort="median_pe" class="ml-0.5"></span></th>
+                <th onclick="sortSectorTrackerBy('median_de')" class="py-2.5 px-2 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">Med D/E <span data-stsort="median_de" class="ml-0.5"></span></th>
+                <th onclick="sortSectorTrackerBy('breadth_40w_pct')" class="py-2.5 px-2 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">&gt;40W <span data-stsort="breadth_40w_pct" class="ml-0.5"></span></th>
+                <th class="py-2.5 px-2 text-center whitespace-nowrap">3M Trend</th>
+                <th class="py-2.5 px-3 text-right whitespace-nowrap">Stocks</th>
               </tr>
             </thead>
-            <tbody id="scannersTableBody" class="divide-y divide-slate-100 dark:divide-slate-800 font-mono">
-              <!-- Dynamically populated -->
-            </tbody>
+            <tbody id="stTableBody" class="divide-y divide-slate-100 dark:divide-slate-800/80"></tbody>
           </table>
         </div>
-
-        <div id="scannersEmpty" class="hidden py-12 text-center text-slate-400 text-xs">
-          No stocks currently match the selected strategy and filters.
+        <div id="stEmptyState" class="hidden py-12 text-center text-xs text-slate-500 dark:text-slate-400">
+          No custom sectors match the active filters.
         </div>
       </section>
 
+      <!-- Consolidated Custom Sector Weekly EMA Breadth & 52W Rotation Section -->
+      <section id="stEmaBreadthSection" class="hidden bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+        <div class="px-5 py-3 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5 flex-wrap">
+            <span class="text-xs font-semibold text-slate-800 dark:text-slate-200">Custom Sector EMA Participation &amp; 52W Rotation</span>
+            <span class="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
+            <span id="stEmaTableCount" class="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">35 custom sectors</span>
+          </div>
+          <div class="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 flex-wrap">
+            <span>Early Momentum = 4W % minus 40W %</span>
+            <span class="text-slate-300 dark:text-slate-700">·</span>
+            <button type="button" onclick="switchView('atlas')" class="text-blue-600 dark:text-blue-400 hover:underline font-medium cursor-pointer">Institutional Atlas →</button>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-slate-50 dark:bg-slate-950/60 text-slate-500 dark:text-slate-400 text-[11px] border-b border-slate-200 dark:border-slate-800 font-semibold select-none">
+                <th onclick="sortSectorEmaBy('name')" class="py-2.5 px-3 cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">Custom Sector <span data-stemasort="name"></span></th>
+                <th onclick="sortSectorEmaBy('stock_count')" class="py-2.5 px-2 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">Cos <span data-stemasort="stock_count"></span></th>
+                <th onclick="sortSectorEmaBy('breadth_4w_pct')" class="py-2.5 px-2 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">&gt;4W EMA <span data-stemasort="breadth_4w_pct"></span></th>
+                <th onclick="sortSectorEmaBy('breadth_10w_pct')" class="py-2.5 px-2 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">&gt;10W EMA <span data-stemasort="breadth_10w_pct"></span></th>
+                <th onclick="sortSectorEmaBy('breadth_20w_pct')" class="py-2.5 px-2 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">&gt;20W EMA <span data-stemasort="breadth_20w_pct"></span></th>
+                <th onclick="sortSectorEmaBy('breadth_40w_pct')" class="py-2.5 px-3 cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">&gt;40W EMA (Stage 2 Trend) <span data-stemasort="breadth_40w_pct"></span></th>
+                <th onclick="sortSectorEmaBy('early_momentum_spread')" class="py-2.5 px-2 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">4W−40W <span data-stemasort="early_momentum_spread"></span></th>
+                <th onclick="sortSectorEmaBy('pct_near_52w_high')" class="py-2.5 px-2 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">Near 52W High <span data-stemasort="pct_near_52w_high"></span></th>
+                <th onclick="sortSectorEmaBy('pct_above_52w_low')" class="py-2.5 px-2 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">&gt;52W Low (+25%) <span data-stemasort="pct_above_52w_low"></span></th>
+                <th class="py-2.5 px-3 text-right whitespace-nowrap">Inspect</th>
+              </tr>
+            </thead>
+            <tbody id="stEmaTableBody" class="divide-y divide-slate-100 dark:divide-slate-800/80"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Constituents Slide-Over Overlay -->
+      <div id="sectorTrackerOverlay"
+        class="hidden fixed inset-0 z-[125] flex items-center justify-end bg-slate-950/60 backdrop-blur-[2px]"
+        onclick="if(event.target === this) closeSectorConstituentsOverlay()">
+        <section
+          class="relative w-full max-w-[1220px] h-full bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden"
+          onclick="event.stopPropagation()">
+          <div class="px-5 py-4 border-b border-slate-200 dark:border-slate-800 space-y-3 shrink-0">
+            <div class="flex items-start justify-between gap-3">
+              <div class="space-y-0.5 min-w-0">
+                <h3 id="stOverlayTitle" class="text-lg font-bold text-slate-900 dark:text-white tracking-tight">Sector Constituents</h3>
+                <p id="stOverlayMeta" class="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400"></p>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <button type="button" onclick="exportSectorConstituentsCsv()"
+                  class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer whitespace-nowrap">
+                  Export CSV
+                </button>
+                <button type="button" onclick="closeSectorConstituentsOverlay()" aria-label="Close constituents overlay"
+                  class="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
+                  <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <input type="text" id="stOverlaySearch" oninput="renderSectorConstituentsTable()" placeholder="Search constituent ticker or company..."
+                class="px-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-700 focus:outline-none w-56 text-slate-900 dark:text-white">
+              <select id="stOverlaySubsectorSelect" onchange="renderSectorConstituentsTable()"
+                class="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-medium cursor-pointer">
+                <option value="ALL">All Sub-Sectors</option>
+              </select>
+              <select id="stOverlayMaFilter" onchange="renderSectorConstituentsTable()"
+                class="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-medium cursor-pointer">
+                <option value="ALL">All 40W MA States</option>
+                <option value="ABOVE_40W">Above 40W MA</option>
+                <option value="BELOW_40W">Below 40W MA</option>
+              </select>
+              <span id="stOverlayCount" class="ml-auto text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400"></span>
+            </div>
+          </div>
+
+          <div class="flex-1 overflow-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead class="sticky top-0 z-10 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 select-none">
+                <tr class="text-slate-500 dark:text-slate-400 text-[11px] font-semibold">
+                  <th onclick="sortSectorConstituentsBy('symbol')" class="py-2.5 px-3 cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">Company <span data-stcsort="symbol"></span></th>
+                  <th onclick="sortSectorConstituentsBy('cmp')" class="py-2.5 px-2 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">CMP <span data-stcsort="cmp"></span></th>
+                  <th onclick="sortSectorConstituentsBy('ret_10w')" class="py-2.5 px-2 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">10W % / Avg <span data-stcsort="ret_10w"></span></th>
+                  <th onclick="sortSectorConstituentsBy('ret_20w')" class="py-2.5 px-2 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">20W % / Avg <span data-stcsort="ret_20w"></span></th>
+                  <th onclick="sortSectorConstituentsBy('ret_40w')" class="py-2.5 px-2 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">40W % / Avg <span data-stcsort="ret_40w"></span></th>
+                  <th onclick="sortSectorConstituentsBy('sales_yoy')" class="py-2.5 px-2 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">Sales YoY <span data-stcsort="sales_yoy"></span></th>
+                  <th onclick="sortSectorConstituentsBy('pat_yoy')" class="py-2.5 px-2 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">PAT YoY <span data-stcsort="pat_yoy"></span></th>
+                  <th onclick="sortSectorConstituentsBy('opm_pct')" class="py-2.5 px-2 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">OPM % <span data-stcsort="opm_pct"></span></th>
+                  <th onclick="sortSectorConstituentsBy('roe')" class="py-2.5 px-2 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">ROE / ROCE <span data-stcsort="roe"></span></th>
+                  <th onclick="sortSectorConstituentsBy('mcap_cr')" class="py-2.5 px-2 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">MCap (Cr) <span data-stcsort="mcap_cr"></span></th>
+                  <th onclick="sortSectorConstituentsBy('pe')" class="py-2.5 px-2 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">P/E <span data-stcsort="pe"></span></th>
+                  <th onclick="sortSectorConstituentsBy('de')" class="py-2.5 px-2 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">D/E <span data-stcsort="de"></span></th>
+                  <th onclick="sortSectorConstituentsBy('study_score')" class="py-2.5 px-2 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white whitespace-nowrap">Score <span data-stcsort="study_score"></span></th>
+                  <th class="py-2.5 px-3 text-center whitespace-nowrap">3M Trend</th>
+                </tr>
+              </thead>
+              <tbody id="stOverlayTableBody" class="divide-y divide-slate-100 dark:divide-slate-800/80"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
     </div>
 
     <!-- ============================================================== -->
@@ -5607,6 +6178,10 @@
                   class="text-lg sm:text-xl font-black text-slate-900 dark:text-white tracking-tight">
                   Which Sector Has Highest % of Stocks Above Their 40W EMA?
                 </h1>
+                <button type="button" data-tool-guide="sectorEmaBreadth" aria-label="How to read Sector 40W EMA Breadth" title="How to read &amp; use this tool"
+                  class="tool-guide-btn inline-flex items-center justify-center w-6 h-6 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 transition-colors cursor-pointer shrink-0">
+                  <i data-lucide="info" class="w-3.5 h-3.5"></i>
+                </button>
                 <span id="atlasSectorActiveEmaBadge"
                   class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-purple-100 dark:bg-purple-950/80 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
                   40W EMA · Structural Stage 2
@@ -5864,6 +6439,10 @@
               <div>
                 <div class="flex items-center gap-2">
                   <h1 class="text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">Atlas Analytics</h1>
+                  <button type="button" data-tool-guide="atlasAnalytics" aria-label="How to read Atlas Analytics" title="How to read &amp; use this tool"
+                    class="tool-guide-btn inline-flex items-center justify-center w-6 h-6 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 transition-colors cursor-pointer shrink-0">
+                    <i data-lucide="info" class="w-3.5 h-3.5"></i>
+                  </button>
                   <span
                     class="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
                     TheWrap Quantitative Terminal
@@ -6083,70 +6662,51 @@
           </button>
         </div>
 
-        <!-- Tier 1: Strategy Pill Rail -->
+        <!-- Tier 1: Strategy Pill Rail (Institutional & Ownership Identity) -->
         <div class="p-1.5 rounded-xl bg-slate-50/90 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-700/60">
-          <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-            <button onclick="switchAtlasSubTab('investor_focus')" id="atlasTab_investor_focus"
-              data-quant-tooltip="atlas_tab_investor_focus"
-              class="atlas-subtab-pill px-2.5 py-1 rounded-lg font-bold bg-blue-600 text-white shadow-xs transition-all whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5">
-              <span>★ Consensus Radar</span>
-              <span class="text-[9px] px-1.5 py-0.2 rounded-full bg-blue-500/80 text-white font-mono font-bold">Top 50</span>
-            </button>
-            <button onclick="switchAtlasSubTab('investor_accumulation')" id="atlasTab_investor_accumulation"
-              data-quant-tooltip="atlas_tab_investor_accumulation"
-              class="atlas-subtab-pill px-2.5 py-1 rounded-lg font-medium text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 transition-all whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5">
-              <span>🎯 40W Accumulation</span>
-            </button>
-            <button onclick="switchAtlasSubTab('minervini')" id="atlasTab_minervini"
-              data-quant-tooltip="atlas_tab_minervini"
-              class="atlas-subtab-pill px-2.5 py-1 rounded-lg font-medium text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 transition-all whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5">
-              <span>🏛️ Minervini Stage 2</span>
-            </button>
-            <button onclick="switchAtlasSubTab('promoter')" id="atlasTab_promoter"
-              data-quant-tooltip="atlas_tab_promoter"
-              class="atlas-subtab-pill px-2.5 py-1 rounded-lg font-medium text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 transition-all whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5">
-              <span>👑 Promoters Buying</span>
-            </button>
-            <button onclick="switchAtlasSubTab('fii')" id="atlasTab_fii"
-              data-quant-tooltip="atlas_tab_fii"
-              class="atlas-subtab-pill px-2.5 py-1 rounded-lg font-medium text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 transition-all whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5">
-              <span>🌐 FIIs Accumulating</span>
-            </button>
-            <button onclick="switchAtlasSubTab('dii')" id="atlasTab_dii"
-              data-quant-tooltip="atlas_tab_dii"
-              class="atlas-subtab-pill px-2.5 py-1 rounded-lg font-medium text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 transition-all whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5">
-              <span>🏛️ DIIs Buying</span>
-            </button>
-            <button onclick="switchAtlasSubTab('float_absorption')" id="atlasTab_float_absorption"
-              data-quant-tooltip="atlas_tab_float_absorption"
-              class="atlas-subtab-pill px-2.5 py-1 rounded-lg font-medium text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 transition-all whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5">
-              <span>🌊 Float Absorption</span>
-            </button>
-            <button onclick="switchAtlasSubTab('sector_ema')" id="atlasTab_sector_ema"
-              data-quant-tooltip="atlas_tab_sector_ema"
-              class="atlas-subtab-pill px-2.5 py-1 rounded-lg font-medium text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 transition-all whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5">
-              <span>📊 Sector EMAs</span>
-            </button>
-            <button onclick="switchAtlasSubTab('high_52w')" id="atlasTab_high_52w"
-              data-quant-tooltip="atlas_tab_high_52w"
-              class="atlas-subtab-pill px-2.5 py-1 rounded-lg font-medium text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 transition-all whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5">
-              <span>🏔️ 52W High Base</span>
-            </button>
-            <button onclick="switchAtlasSubTab('cap_breakouts')" id="atlasTab_cap_breakouts"
-              data-quant-tooltip="atlas_tab_cap_breakouts"
-              class="atlas-subtab-pill px-2.5 py-1 rounded-lg font-medium text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 transition-all whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5">
-              <span>🏢 Cap Leaders</span>
-            </button>
-            <button onclick="switchAtlasSubTab('returns')" id="atlasTab_returns"
-              data-quant-tooltip="atlas_tab_returns"
-              class="atlas-subtab-pill px-2.5 py-1 rounded-lg font-medium text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 transition-all whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5">
-              <span>🏆 Return Leaders</span>
-            </button>
-            <button onclick="switchAtlasSubTab('surge_weekly')" id="atlasTab_surge_weekly"
-              data-quant-tooltip="atlas_tab_surge_weekly"
-              class="atlas-subtab-pill px-2.5 py-1 rounded-lg font-medium text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 transition-all whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5">
-              <span>🚀 Weekly Surge</span>
-            </button>
+          <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button onclick="switchAtlasSubTab('investor_focus')" id="atlasTab_investor_focus"
+                data-quant-tooltip="atlas_tab_investor_focus"
+                class="atlas-subtab-pill px-2.5 py-1 rounded-lg font-bold bg-blue-600 text-white shadow-xs transition-all whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5">
+                <span>★ Consensus Radar</span>
+                <span class="text-[9px] px-1.5 py-0.2 rounded-full bg-blue-500/80 text-white font-mono font-bold">Top 50</span>
+              </button>
+              <button onclick="switchAtlasSubTab('investor_accumulation')" id="atlasTab_investor_accumulation"
+                data-quant-tooltip="atlas_tab_investor_accumulation"
+                class="atlas-subtab-pill px-2.5 py-1 rounded-lg font-medium text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 transition-all whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5">
+                <span>🎯 40W Accumulation</span>
+              </button>
+              <button onclick="switchAtlasSubTab('promoter')" id="atlasTab_promoter"
+                data-quant-tooltip="atlas_tab_promoter"
+                class="atlas-subtab-pill px-2.5 py-1 rounded-lg font-medium text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 transition-all whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5">
+                <span>👑 Promoters Buying</span>
+              </button>
+              <button onclick="switchAtlasSubTab('fii')" id="atlasTab_fii"
+                data-quant-tooltip="atlas_tab_fii"
+                class="atlas-subtab-pill px-2.5 py-1 rounded-lg font-medium text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 transition-all whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5">
+                <span>🌐 FIIs Accumulating</span>
+              </button>
+              <button onclick="switchAtlasSubTab('dii')" id="atlasTab_dii"
+                data-quant-tooltip="atlas_tab_dii"
+                class="atlas-subtab-pill px-2.5 py-1 rounded-lg font-medium text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 transition-all whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5">
+                <span>🏛️ DIIs Buying</span>
+              </button>
+              <button onclick="switchAtlasSubTab('float_absorption')" id="atlasTab_float_absorption"
+                data-quant-tooltip="atlas_tab_float_absorption"
+                class="atlas-subtab-pill px-2.5 py-1 rounded-lg font-medium text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 transition-all whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5">
+                <span>🌊 Float Absorption</span>
+              </button>
+            </div>
+            <div class="flex items-center gap-3 px-2 text-[11px]">
+              <button type="button" onclick="switchView('scanners')" class="font-semibold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer whitespace-nowrap">
+                Cycle, VCP &amp; Breakout Scans in Ready Scanners &rarr;
+              </button>
+              <span class="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
+              <button type="button" onclick="switchView('sectorTracker'); if(window.setSectorTrackerSectionMode) setSectorTrackerSectionMode('ema_breadth');" class="font-semibold text-purple-600 dark:text-purple-400 hover:underline cursor-pointer whitespace-nowrap">
+                Sector EMA Breadth in Sector Tracker &rarr;
+              </button>
+            </div>
           </div>
         </div>
 
@@ -6252,6 +6812,10 @@
             <div>
               <h1 class="text-xl font-black text-slate-900 dark:text-white flex items-center gap-2">
                 <span>RSI Strength &amp; Relative Momentum Radar</span>
+                <button type="button" data-tool-guide="rsi" aria-label="How to read RSI Radar" title="How to read &amp; use this tool"
+                  class="tool-guide-btn inline-flex items-center justify-center w-6 h-6 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 transition-colors cursor-pointer shrink-0">
+                  <i data-lucide="info" class="w-3.5 h-3.5"></i>
+                </button>
                 <span
                   class="text-xs px-2 py-0.5 rounded-full font-bold bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">Welles
                   Wilder 14D</span>
@@ -6272,6 +6836,20 @@
           <div id="rsiLastUpdatedBadge" class="text-[11px] text-slate-400 font-mono">
             Updated just now
           </div>
+        </div>
+      </div>
+
+      <!-- Simplified RSI Cross-Tool Overview Strip -->
+      <div id="rsiOverviewStrip" class="bg-white dark:bg-slate-900 rounded-xl px-4 py-3 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-600 dark:text-slate-300">
+          <span>Stage 2 Leaders in RSI Radar: <strong id="rsiOvStage2Count" class="font-mono tabular-nums text-emerald-600 dark:text-emerald-400">—</strong></span>
+          <span class="text-slate-300 dark:text-slate-700">&middot;</span>
+          <span>Top Custom Sector: <strong id="rsiOvTopCustomSector" class="text-slate-900 dark:text-white">—</strong></span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="switchView('scanners')" class="font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer">Ready Scanners &rarr;</button>
+          <span class="text-slate-300 dark:text-slate-700">&middot;</span>
+          <button type="button" onclick="switchView('sectorTracker')" class="font-semibold text-slate-700 dark:text-slate-200 hover:underline cursor-pointer">Custom Sector Tracker &rarr;</button>
         </div>
       </div>
 
@@ -6507,15 +7085,13 @@
                 </button>
               </div>
 
-              <!-- Timeframe Resampling Pills (10D, 20D, 40D, 10W, 20W, 40W) -->
+              <!-- Timeframe Resampling Pills (5D, 10D, 10W, 20W, 40W) -->
               <span class="text-[10px] uppercase font-extrabold text-slate-400 shrink-0 ml-1">Timeframe:</span>
               <div class="inline-flex items-center gap-0.5 bg-slate-950 p-0.5 rounded-lg border border-slate-800 text-xs shadow-2xs">
+                <button type="button" onclick="setRsiRadarTimeframe('5D')" id="rsiTfBtn-5D"
+                  class="rsi-tf-pill px-2 py-0.5 rounded text-[11px] font-medium text-slate-400 hover:text-amber-500 cursor-pointer transition-all">5D</button>
                 <button type="button" onclick="setRsiRadarTimeframe('10D')" id="rsiTfBtn-10D"
                   class="rsi-tf-pill px-2 py-0.5 rounded text-[11px] font-medium text-slate-400 hover:text-amber-500 cursor-pointer transition-all">10D</button>
-                <button type="button" onclick="setRsiRadarTimeframe('20D')" id="rsiTfBtn-20D"
-                  class="rsi-tf-pill px-2 py-0.5 rounded text-[11px] font-medium text-slate-400 hover:text-amber-500 cursor-pointer transition-all">20D</button>
-                <button type="button" onclick="setRsiRadarTimeframe('40D')" id="rsiTfBtn-40D"
-                  class="rsi-tf-pill px-2 py-0.5 rounded text-[11px] font-medium text-slate-400 hover:text-amber-500 cursor-pointer transition-all">40D</button>
                 <button type="button" onclick="setRsiRadarTimeframe('10W')" id="rsiTfBtn-10W"
                   class="rsi-tf-pill px-2 py-0.5 rounded text-[11px] font-bold bg-amber-500 text-white cursor-pointer transition-all">10W</button>
                 <button type="button" onclick="setRsiRadarTimeframe('20W')" id="rsiTfBtn-20W"
@@ -6841,18 +7417,28 @@
             </div>
           </div>
 
-          <!-- Search & Sector Select -->
+          <!-- Search, Stage 2 Toggle & Sector Selects -->
           <div class="flex items-center gap-2.5 flex-wrap">
-            <div class="relative w-48 sm:w-64">
+            <div class="relative w-44 sm:w-56">
               <input type="text" id="rsiStockSearchInput" placeholder="Search symbol or name..."
                 oninput="handleRsiStockSearch(this.value)"
                 class="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500 dark:text-white">
               <i data-lucide="search" class="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400"></i>
             </div>
 
+            <select id="rsiCustomSectorFilter" onchange="handleRsiCustomSectorSelect(this.value)"
+              class="py-1.5 px-3 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500 dark:text-white cursor-pointer">
+              <option value="ALL">All Custom Sectors</option>
+            </select>
+
+            <button type="button" id="rsiStage2Toggle" onclick="toggleRsiStage2Filter()"
+              class="py-1.5 px-3 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer whitespace-nowrap">
+              Stage 2 Only
+            </button>
+
             <select id="rsiSectorFilterSelect" onchange="handleRsiSectorSelect(this.value)"
               class="py-1.5 px-3 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500 dark:text-white">
-              <option value="ALL">All Sectors</option>
+              <option value="ALL">All Index Sectors</option>
             </select>
           </div>
         </div>
@@ -6982,6 +7568,10 @@
                 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
                 Reliance Industries Limited
               </h1>
+              <button type="button" data-tool-guide="stock" aria-label="How to read Stock Dossier" title="How to read &amp; use this tool"
+                class="tool-guide-btn inline-flex items-center justify-center w-6 h-6 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 transition-colors cursor-pointer shrink-0">
+                <i data-lucide="info" class="w-3.5 h-3.5"></i>
+              </button>
               <span id="stockExchangeBadge"
                 class="px-2.5 py-0.5 rounded-md text-xs font-bold uppercase tracking-wider bg-blue-100 text-blue-800 dark:bg-blue-900/60 dark:text-blue-300 font-mono">
                 NSE: RELIANCE
@@ -7071,6 +7661,11 @@
             </div>
           </div>
 
+        </div>
+
+        <!-- Cross-Tool Taxonomy, Weinstein Stage, Weekly MAs & Active Scanner Setups -->
+        <div id="stockCrossToolStrip" class="hidden mt-4 pt-3.5 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <!-- Populated dynamically by renderStockCrossToolContext() -->
         </div>
       </section>
 
@@ -9250,6 +9845,26 @@
     <div id="quantLogicTooltipContent" class="space-y-1.5"></div>
   </div>
 
+  <!-- Consistent Page/Tool Reader Guide Modal -->
+  <div id="toolGuideModal" role="dialog" aria-modal="true" aria-labelledby="toolGuideTitle"
+    class="hidden fixed inset-0 z-[150] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-[2px]"
+    onclick="if(event.target === this) closeToolGuide()">
+    <div class="bg-white dark:bg-slate-900 rounded-2xl max-w-xl w-full border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[85vh]"
+      onclick="event.stopPropagation()">
+      <div class="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-start justify-between gap-3">
+        <div class="space-y-1 min-w-0">
+          <div id="toolGuideBadge" class="text-[10px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">Tool Guide</div>
+          <h3 id="toolGuideTitle" class="text-base font-bold text-slate-900 dark:text-white tracking-tight">Section Guide</h3>
+        </div>
+        <button type="button" onclick="closeToolGuide()" aria-label="Close guide"
+          class="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div id="toolGuideBody" class="p-5 overflow-y-auto space-y-4 text-xs text-slate-600 dark:text-slate-300 leading-relaxed"></div>
+    </div>
+  </div>
+
   <!-- ========================================== -->
   <!-- UNIVERSAL RIGHT-SIDE SLIDE-OVER DRAWER     -->
   <!-- ========================================== -->
@@ -9580,9 +10195,11 @@
   </div>
 
   <!-- App Javascript with cache buster -->
-  <script src="/static/app.js?v=4.9.8"></script>
+  <script src="/static/app.js?v=5.4.0"></script>
+  <!-- Custom Sector Taxonomy, Cross-Filter Engine, Result Analysis & Equal-Weighted Sector Tracker -->
+  <script src="/static/custom_analytics.js?v=5.4.0"></script>
   <!-- Modular Native ES Modules -->
-  <script type="module" src="/static/js/main.js?v=4.1.0"></script>
+  <script type="module" src="/static/js/main.js?v=4.4.0"></script>
   <!-- System UI (Disclaimer, MCP, Update Banner, Diagnostics, Shutdown) -->
   <script src="/static/js/system_ui.js?v=1.3.0"></script>
 </body>

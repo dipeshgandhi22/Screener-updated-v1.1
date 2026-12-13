@@ -948,16 +948,16 @@ def is_etf_or_fund(symbol: str = "", company_name: str = "", isin: str = "") -> 
     return False
 
 
-def get_universe_symbols(conn: sqlite3.Connection, universe_type: str = "ALL_NSE_EQ") -> List[str]:
+def get_universe_symbols(conn: sqlite3.Connection, universe_type: str = "ALL_NSE_PLUS_SME") -> List[str]:
     """
     Returns list of clean uppercase pure-equity symbols (excluding ETFs, Liquid Funds & MFs):
-    - ALL_NSE_EQ: Active Mainboard Equities (default)
-    - ALL_NSE_PLUS_SME: Active Mainboard + SME Equities
+    - ALL_NSE_PLUS_SME: Active Mainboard + SME Equities (default full listed NSE universe)
+    - ALL_NSE_EQ: Active Mainboard Equities only
     - LIQUID_1CR: Equities with 20-day average turnover >= ₹1 Crore
     - NIFTY_500: Nifty 500 Index constituents
     """
     cursor = conn.cursor()
-    u = (universe_type or "ALL_NSE_EQ").strip().upper()
+    u = (universe_type or "ALL_NSE_PLUS_SME").strip().upper()
     if u == "NIFTY_500":
         cursor.execute("""
             SELECT DISTINCT ic.symbol, COALESCE(s.company_name, '') AS company_name, COALESCE(s.isin, '') AS isin
@@ -972,10 +972,10 @@ def get_universe_symbols(conn: sqlite3.Connection, universe_type: str = "ALL_NSE
             JOIN symbols s ON t.symbol = s.symbol
             WHERE t.avg_turnover_20d_cr >= 1.0 AND s.is_active = 1;
         """)
-    elif u == "ALL_NSE_PLUS_SME":
-        cursor.execute("SELECT DISTINCT symbol, COALESCE(company_name, '') AS company_name, COALESCE(isin, '') AS isin FROM symbols WHERE is_active = 1;")
-    else:  # ALL_NSE_EQ (default)
+    elif u == "ALL_NSE_EQ":
         cursor.execute("SELECT DISTINCT symbol, COALESCE(company_name, '') AS company_name, COALESCE(isin, '') AS isin FROM symbols WHERE segment = 'MAINBOARD' AND is_active = 1;")
+    else:  # ALL_NSE_PLUS_SME (default full listed NSE Mainboard + SME universe)
+        cursor.execute("SELECT DISTINCT symbol, COALESCE(company_name, '') AS company_name, COALESCE(isin, '') AS isin FROM symbols WHERE is_active = 1;")
     
     rows = cursor.fetchall()
     seen = set()
@@ -1001,6 +1001,164 @@ def get_universe_symbols(conn: sqlite3.Connection, universe_type: str = "ALL_NSE
                     if len(syms) >= 500:
                         break
     return syms
+
+
+def backfill_missing_sectors_in_db(include_live_nse: bool = False) -> Dict[str, Any]:
+    """
+    Backfills missing or generic sectors in terminal.db.symbols across the full NSE Mainboard + SME
+    universe using Nifty 500 / Total Market / Microcap 250 CSVs, atlas_quotes_cache.json,
+    nse_master.json, sme_fundamentals.json, optional live NSE corporate announcements smIndustry,
+    and canonical company/industry classification so breadth, Atlas, and Sectoral RSI cover the full listed universe.
+    """
+    import csv
+    import io
+    import results_service
+
+    excluded = {"", "other", "general", "unclassified", "equities", "diversified", "none", "null", "miscellaneous", "trading"}
+    ext_map: Dict[str, str] = {}
+
+    # 1. Local Nifty CSVs
+    for fname in ("ind_nifty500list.csv", "ind_niftytotalmarket_list.csv", "ind_niftymicrocap250_list.csv"):
+        try:
+            p_csv = get_bundle_path(fname)
+            if not p_csv.exists():
+                p_csv = get_data_path(fname)
+            if p_csv.exists():
+                with open(p_csv, "r", encoding="utf-8", errors="ignore") as f:
+                    for row in csv.DictReader(f):
+                        sym = (row.get("Symbol") or "").strip().upper()
+                        ind = (row.get("Industry") or "").strip()
+                        if sym and ind and sym not in ext_map:
+                            ext_map[sym] = ind
+        except Exception:
+            pass
+
+    # 2. atlas_quotes_cache.json
+    try:
+        ap = get_data_path("atlas_quotes_cache.json")
+        if ap.exists():
+            with open(ap, "r", encoding="utf-8") as f:
+                ad = json.load(f)
+                if isinstance(ad, dict):
+                    for k, v in ad.items():
+                        if not isinstance(v, dict):
+                            continue
+                        cs = k.replace(".NS", "").replace(".BO", "").strip().upper()
+                        sec = (v.get("sector") or "").strip()
+                        if cs and sec and sec.lower() not in excluded and cs not in ext_map:
+                            ext_map[cs] = sec
+    except Exception:
+        pass
+
+    # 3. nse_master.json & sme_fundamentals.json
+    try:
+        for mp in (get_data_path("nse_master.json"), get_bundle_path("nse_master.json")):
+            if mp.exists():
+                with open(mp, "r", encoding="utf-8") as f:
+                    md = json.load(f)
+                    if isinstance(md, list):
+                        for item in md:
+                            cs = str(item.get("symbol") or "").replace(".NS", "").replace(".BO", "").strip().upper()
+                            sec = str(item.get("sector") or item.get("industry") or "").strip()
+                            if cs and sec and sec.lower() not in excluded and cs not in ext_map:
+                                ext_map[cs] = sec
+                break
+    except Exception:
+        pass
+
+    try:
+        sp = get_bundle_path("sme_fundamentals.json")
+        if sp.exists():
+            with open(sp, "r", encoding="utf-8") as f:
+                sd = json.load(f)
+                if isinstance(sd, dict):
+                    for k, v in sd.items():
+                        if not isinstance(v, dict):
+                            continue
+                        cs = k.replace(".NS", "").replace(".BO", "").strip().upper()
+                        sec = str(v.get("sector") or v.get("industry") or "").strip()
+                        if cs and sec and sec.lower() not in excluded and cs not in ext_map:
+                            ext_map[cs] = sec
+    except Exception:
+        pass
+
+    # 4. Optional live NSE & Nifty Indices bulk industry lookup (no per-stock throttling)
+    if include_live_nse:
+        try:
+            from datetime import timedelta
+            from curl_cffi import requests as cffi_requests
+            sess = cffi_requests.Session(impersonate="chrome120")
+
+            for csv_url in (
+                "https://www.niftyindices.com/IndexConstituent/ind_niftytotalmarket_list.csv",
+                "https://www.niftyindices.com/IndexConstituent/ind_niftymicrocap250_list.csv",
+            ):
+                try:
+                    r = sess.get(csv_url, timeout=10)
+                    if r.status_code == 200 and "Symbol" in r.text[:200]:
+                        for row in csv.DictReader(io.StringIO(r.text)):
+                            sym = (row.get("Symbol") or "").strip().upper()
+                            ind = (row.get("Industry") or "").strip()
+                            if sym and ind and sym not in ext_map:
+                                ext_map[sym] = ind
+                except Exception:
+                    pass
+
+            try:
+                sess.get("https://www.nseindia.com", timeout=8)
+                to_d = datetime.now().strftime("%d-%m-%Y")
+                from_d = (datetime.now() - timedelta(days=180)).strftime("%d-%m-%Y")
+                for idx in ("equities", "sme"):
+                    try:
+                        r = sess.get(
+                            f"https://www.nseindia.com/api/corporate-announcements?index={idx}&from_date={from_d}&to_date={to_d}",
+                            timeout=20,
+                        )
+                        if r.status_code == 200:
+                            items = r.json()
+                            if isinstance(items, list):
+                                for row in items:
+                                    sym = (row.get("symbol") or "").strip().upper()
+                                    ind = (row.get("smIndustry") or "").strip()
+                                    if sym and ind and ind != "-" and sym not in ext_map:
+                                        ext_map[sym] = ind
+                    except Exception:
+                        pass
+            except Exception:
+                pass
+        except Exception as e:
+            logger.debug(f"Live NSE sector enrichment warning: {e}")
+
+    updated = 0
+    total_checked = 0
+    with get_db_connection() as conn:
+        rows = conn.execute(
+            "SELECT symbol, company_name, sector, industry, basic_industry FROM symbols WHERE is_active = 1"
+        ).fetchall()
+        updates = []
+        for r in rows:
+            sym = str(r["symbol"] or "").strip().upper()
+            if not sym or is_etf_or_fund(sym, r["company_name"] or "", ""):
+                continue
+            total_checked += 1
+            cur_sec = str(r["sector"] or "").strip()
+            if cur_sec and cur_sec.lower() not in excluded:
+                continue
+            ext_ind = ext_map.get(sym)
+            raw_hint = ext_ind or r["industry"] or r["basic_industry"] or cur_sec
+            mapped = results_service.map_to_canonical_sector(raw_hint, r["company_name"] or "", sym)
+            if mapped and mapped.lower() not in excluded:
+                new_ind = ext_ind if ext_ind else (r["industry"] or mapped)
+                updates.append((mapped, new_ind, "canonical_backfill", sym))
+        if updates:
+            conn.executemany(
+                "UPDATE symbols SET sector = ?, industry = CASE WHEN industry IS NULL OR industry IN ('', 'General', 'Other', 'Unclassified') THEN ? ELSE industry END, sector_source = COALESCE(NULLIF(sector_source, ''), ?) WHERE symbol = ?",
+                updates,
+            )
+            conn.commit()
+            updated = len(updates)
+
+    return {"checked": total_checked, "updated": updated, "ext_hints": len(ext_map)}
 
 
 # ============================================================================

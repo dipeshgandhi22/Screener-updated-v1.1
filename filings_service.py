@@ -33,38 +33,48 @@ NSE_HEADERS = {
 
 
 def _fetch_from_nse(days_back: int = 3) -> List[Dict[str, Any]]:
-    """Fetches announcements from NSE India API for the past N days."""
+    """Fetches corporate announcements from NSE India API for both Mainboard (equities) and SME (sme)."""
     session = requests.Session()
     session.headers.update(NSE_HEADERS)
     today = datetime.now().strftime("%d-%m-%Y")
     prev = (datetime.now() - timedelta(days=days_back)).strftime("%d-%m-%Y")
-    
-    url = f"https://www.nseindia.com/api/corporate-announcements?index=equities&from_date={prev}&to_date={today}"
-    
-    try:
-        resp = session.get(url, timeout=12)
-        if resp.status_code in [401, 403]:
-            # Prime session cookies via homepage
-            session.get("https://www.nseindia.com", timeout=6)
-            resp = session.get(url, timeout=12)
 
-        if resp.status_code == 200:
-            data = resp.json()
-            if isinstance(data, list):
-                return data
-            elif isinstance(data, dict) and "data" in data:
-                return data["data"]
-        else:
-            logger.warning(f"NSE filings returned status {resp.status_code}, falling back to default index")
-            fallback_url = "https://www.nseindia.com/api/corporate-announcements?index=equities"
-            r2 = session.get(fallback_url, timeout=8)
-            if r2.status_code == 200:
-                data = r2.json()
-                return data if isinstance(data, list) else []
-    except Exception as e:
-        logger.error(f"Error calling NSE announcements endpoint: {e}")
-    
-    return []
+    combined: List[Dict[str, Any]] = []
+    primed = False
+
+    for idx in ("equities", "sme"):
+        url = f"https://www.nseindia.com/api/corporate-announcements?index={idx}&from_date={prev}&to_date={today}"
+        try:
+            resp = session.get(url, timeout=14)
+            if resp.status_code in [401, 403] and not primed:
+                session.get("https://www.nseindia.com", timeout=6)
+                primed = True
+                resp = session.get(url, timeout=14)
+
+            if resp.status_code == 200:
+                data = resp.json()
+                rows = data if isinstance(data, list) else (data.get("data", []) if isinstance(data, dict) else [])
+                for row in rows:
+                    if isinstance(row, dict):
+                        if idx == "sme" and not row.get("exchange"):
+                            row["exchange"] = "NSE SME"
+                        combined.append(row)
+            else:
+                logger.warning(f"NSE filings ({idx}) returned status {resp.status_code}, falling back to default feed")
+                fallback_url = f"https://www.nseindia.com/api/corporate-announcements?index={idx}"
+                r2 = session.get(fallback_url, timeout=8)
+                if r2.status_code == 200:
+                    data = r2.json()
+                    rows = data if isinstance(data, list) else (data.get("data", []) if isinstance(data, dict) else [])
+                    for row in rows:
+                        if isinstance(row, dict):
+                            if idx == "sme" and not row.get("exchange"):
+                                row["exchange"] = "NSE SME"
+                            combined.append(row)
+        except Exception as e:
+            logger.error(f"Error calling NSE announcements endpoint ({idx}): {e}")
+
+    return combined
 
 
 def _format_filing(raw: Dict[str, Any], default_exchange: str = "NSE") -> Dict[str, Any]:

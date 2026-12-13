@@ -386,3 +386,81 @@ def get_stock_shareholding(symbol: str) -> Dict[str, Any]:
         "freshness": "unavailable", "source": "NSE SEBI Regulation 31 filing"
     }
     return default_result
+
+
+_SH_BACKFILL_RUNNING = False
+_SH_BACKFILL_LOCK = threading.Lock()
+
+
+def backfill_missing_shareholding_universe(max_symbols: int = 120, delay_seconds: float = 0.35) -> Dict[str, int]:
+    """
+    Politely backfills shareholding patterns for uncached symbols across the full
+    ALL_NSE_PLUS_SME universe without overwhelming NSE or blocking HTTP requests.
+    Persists incrementally every 20 symbols.
+    """
+    import time
+    import db
+
+    cache = _load_cache()
+    try:
+        with db.get_db_connection() as conn:
+            universe = db.get_universe_symbols(conn, "ALL_NSE_PLUS_SME")
+    except Exception as e:
+        logger.debug(f"Shareholding backfill universe lookup failed: {e}")
+        return {"missing": 0, "fetched": 0}
+
+    missing = []
+    for sym in universe:
+        base = _resolve_nse_symbol(sym)
+        if base not in cache and sym not in cache:
+            missing.append(base)
+
+    fetched = 0
+    for idx, base_sym in enumerate(missing[:max_symbols]):
+        try:
+            res = fetch_from_nse(base_sym)
+            if res and res.get("rows"):
+                res.update({
+                    "fetched_at": datetime.now().astimezone().isoformat(),
+                    "source": "NSE SEBI Regulation 31 filing",
+                    "freshness": "filing",
+                })
+                with _CACHE_LOCK:
+                    cache[base_sym] = res
+                fetched += 1
+                if fetched % 20 == 0:
+                    _save_cache()
+        except Exception as e:
+            logger.debug(f"Shareholding backfill skip {base_sym}: {e}")
+        if delay_seconds > 0:
+            time.sleep(delay_seconds)
+
+    if fetched > 0:
+        _save_cache()
+
+    return {"missing": len(missing), "fetched": fetched}
+
+
+def trigger_background_shareholding_backfill(max_symbols: int = 120) -> bool:
+    """Starts a single background daemon thread to gradually expand shareholding coverage across ALL_NSE_PLUS_SME."""
+    global _SH_BACKFILL_RUNNING
+    with _SH_BACKFILL_LOCK:
+        if _SH_BACKFILL_RUNNING:
+            return False
+        _SH_BACKFILL_RUNNING = True
+
+    def _run():
+        global _SH_BACKFILL_RUNNING
+        try:
+            stats = backfill_missing_shareholding_universe(max_symbols=max_symbols)
+            if stats.get("fetched", 0) > 0:
+                logger.info(f"Background shareholding backfill added {stats['fetched']} NSE/SME stocks (remaining={max(0, stats['missing'] - stats['fetched'])}).")
+        except Exception as e:
+            logger.debug(f"Background shareholding backfill error: {e}")
+        finally:
+            with _SH_BACKFILL_LOCK:
+                _SH_BACKFILL_RUNNING = False
+
+    threading.Thread(target=_run, daemon=True).start()
+    return True
+

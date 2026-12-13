@@ -13,6 +13,8 @@ Extracts and structures quarterly earnings disclosures without AI:
 """
 
 import os
+import io
+import csv
 import time
 import logging
 import re
@@ -23,7 +25,7 @@ from contextlib import closing
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Dict, Any, List, Optional
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from app_paths import get_data_path
 
@@ -1208,11 +1210,17 @@ def compute_result_study_metrics(widget: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def parse_to_iso(d_str: Any, t_str: Any = "") -> str:
-    """Parses arbitrary date and time strings into canonical ISO format 'YYYY-MM-DD HH:MM:SS'."""
+def parse_to_iso(d_str: Any, t_str: Any = "", allow_now_fallback: bool = False) -> str:
+    """
+    Parses arbitrary date and time strings into canonical ISO format 'YYYY-MM-DD HH:MM:SS'.
+    Returns '' if input is empty or unparseable unless allow_now_fallback=True (never fabricates
+    today's fetch timestamp as an earnings announcement date).
+    """
     if not d_str:
-        return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        return datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S") if allow_now_fallback else ""
     d_clean = str(d_str).strip()
+    if not d_clean or d_clean in ("-", "None", "null", "N/A"):
+        return datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S") if allow_now_fallback else ""
     if len(d_clean) >= 19 and d_clean[4] == "-" and d_clean[7] == "-":
         return d_clean[:19].replace("T", " ")
 
@@ -1228,14 +1236,17 @@ def parse_to_iso(d_str: Any, t_str: Any = "") -> str:
         except Exception:
             pass
 
-    t_clean = re.sub(r"[^\d:]", "", str(t_str or "12:00:00")).strip() or "12:00:00"
-    parts = t_clean.split(":")
-    while len(parts) < 3:
-        parts.append("00")
-    try:
-        th, tm, ts = int(parts[0]), int(parts[1]), int(parts[2])
-    except Exception:
-        th, tm, ts = 12, 0, 0
+    t_clean = re.sub(r"[^\d:]", "", str(t_str or "")).strip()
+    if t_clean:
+        parts = t_clean.split(":")
+        while len(parts) < 3:
+            parts.append("00")
+        try:
+            th, tm, ts = int(parts[0]), int(parts[1]), int(parts[2])
+        except Exception:
+            th, tm, ts = 0, 0, 0
+    else:
+        th, tm, ts = 0, 0, 0
 
     for fmt in ["%d %b %Y", "%d-%b-%Y", "%d %B %Y", "%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y"]:
         try:
@@ -1252,34 +1263,37 @@ def parse_to_iso(d_str: Any, t_str: Any = "") -> str:
             return parsed.strftime("%Y-%m-%d %H:%M:%S")
     except Exception:
         pass
-    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    return datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S") if allow_now_fallback else ""
 
 
 def normalize_result_dates(item: Dict[str, Any]) -> Dict[str, Any]:
-    """Ensures filing_date_iso, date, filing_date, and filing_time are valid, sortable, and consistent."""
+    """Ensures filing_date_iso, date, filing_date, and filing_time are valid, sortable, and consistent without fabricating placeholder dates."""
     if not isinstance(item, dict):
         return item
-    iso = item.get("filing_date_iso")
-    d_str = item.get("filing_date") or item.get("date") or ""
-    t_str = item.get("filing_time") or ""
+    iso = str(item.get("filing_date_iso") or "").strip()
+    d_str = str(item.get("filing_date") or item.get("date") or "").strip()
+    t_str = str(item.get("filing_time") or "").strip()
 
-    if not iso or len(str(iso).strip()) < 10:
-        iso = parse_to_iso(d_str, t_str)
+    if len(iso) < 10:
+        iso = parse_to_iso(d_str, t_str) if d_str else ""
         item["filing_date_iso"] = iso
 
-    if not item.get("date"):
+    if len(iso) >= 10:
         try:
             dt = datetime.strptime(iso[:10], "%Y-%m-%d")
-            item["date"] = dt.strftime("%d %b %Y")
+            fmt_d = dt.strftime("%d %b %Y")
+            item["date"] = fmt_d
+            item["filing_date"] = fmt_d
         except Exception:
-            item["date"] = d_str or "06 Nov 2026"
-    if not item.get("filing_date"):
-        item["filing_date"] = item["date"]
-    if not item.get("filing_time"):
-        if iso and len(iso) >= 19:
-            item["filing_time"] = iso[11:19] + " IST"
-        else:
-            item["filing_time"] = "12:00:00 IST"
+            item["date"] = d_str
+            item["filing_date"] = d_str
+        if not item.get("filing_time"):
+            t_part = iso[11:19] if len(iso) >= 19 else ""
+            item["filing_time"] = f"{t_part} IST" if (t_part and t_part != "00:00:00") else ""
+    else:
+        item["date"] = d_str
+        item["filing_date"] = d_str
+        item["filing_time"] = t_str
     return item
 
 
@@ -1568,7 +1582,8 @@ def compute_result_pead(item: Dict[str, Any]) -> Dict[str, Any]:
     if rev_yoy_pct is None and cached.get("rev_yoy_pct") is not None:
         rev_yoy_pct = _clean_num(cached.get("rev_yoy_pct"))
 
-    eps_yoy_pct = _clean_num(hl.get("eps", {}).get("yoy_pct"))
+    eps_info = hl.get("eps") or {}
+    eps_yoy_pct = _clean_num(eps_info.get("yoy_pct"))
     if eps_yoy_pct is None:
         eps_yoy_pct = _clean_num(item.get("eps_yoy")) if item.get("eps_yoy") is not None else _clean_num(item.get("eps_yoy_pct"))
     if eps_yoy_pct is None and cached.get("eps_yoy_pct") is not None:
@@ -1897,8 +1912,8 @@ def _upsert_batch_into_db(items: List[Dict[str, Any]]):
                 comp_name = item.get("company") or item.get("company_name") or item.get("symbol")
                 p_ended = item.get("period_ended") or item.get("quarter_raw") or "Sep 2026"
                 f_url = item.get("filing_url") or item.get("pdf_url")
-                f_date = item.get("date") or item.get("filing_date") or datetime.now().strftime("%d %b %Y")
-                up_at = datetime.now().isoformat()
+                f_date = item.get("date") or item.get("filing_date") or ""
+                up_at = datetime.now(IST).isoformat()
                 rev_cr = rev.get("raw_curr")
                 pat_cr = pat.get("raw_curr")
 
@@ -2174,7 +2189,10 @@ def extract_result_announcement_date_from_xbrl(xbrl_url: str, session: Any = Non
         if session is None:
             from curl_cffi import requests as cffi_requests
             session = cffi_requests.Session(impersonate="chrome120")
-        resp = session.get(xbrl_url, timeout=10)
+        fetch_url = str(xbrl_url).replace("https://nsearchives.nseindia.in/", "https://nsearchives.nseindia.com/").replace("http://nsearchives.nseindia.in/", "https://nsearchives.nseindia.com/")
+        resp = session.get(fetch_url, timeout=10)
+        if (not resp or resp.status_code != 200) and fetch_url != xbrl_url:
+            resp = session.get(xbrl_url, timeout=10)
         if not resp or resp.status_code != 200 or len(resp.text) < 200:
             return None
         xml_txt = resp.text
@@ -2239,6 +2257,8 @@ def extract_result_announcement_date_from_pdf(pdf_url: str) -> Optional[str]:
 
 _NSE_RES_SESSION = None
 _NSE_RES_SESSION_TIME = 0.0
+_NSE_BULK_FIN_DATES_CACHE: Dict[str, Any] = {"ts": 0.0, "data": {}}
+_NSE_BULK_FIN_LOCK = threading.Lock()
 
 
 def _get_nse_results_session():
@@ -2253,15 +2273,162 @@ def _get_nse_results_session():
     return _NSE_RES_SESSION
 
 
-def fetch_nse_financial_result_date(symbol: str, session: Any = None) -> Optional[Dict[str, Any]]:
+def _period_label_to_qe_iso(period_label: Optional[str]) -> Optional[str]:
+    """Converts a period label like 'Sep 2026' or '30-SEP-2026' into 'YYYY-MM-DD' quarter end date."""
+    if not period_label:
+        return None
+    s = str(period_label).strip()
+    iso = parse_to_iso(s)
+    if iso and len(iso) >= 10:
+        return iso[:10]
+    m = re.match(r"^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[\s\-]+(\d{4})$", s, re.I)
+    if m:
+        mon = m.group(1).title()
+        yr = int(m.group(2))
+        end_map = {
+            "Mar": f"{yr:04d}-03-31",
+            "Jun": f"{yr:04d}-06-30",
+            "Sep": f"{yr:04d}-09-30",
+            "Dec": f"{yr:04d}-12-31",
+        }
+        if mon in end_map:
+            return end_map[mon]
+    return None
+
+
+def _get_nse_bulk_financial_dates_map(days_back: int = 180, force_refresh: bool = False) -> Dict[str, Dict[str, Any]]:
     """
-    Fetches the authoritative financial results filing date & XBRL URL for a symbol from NSE:
-    1. integrated-filing-results (Financials) -> broadcast_Date / creation_Date / XBRL XML
-    2. corporates-financial-results (Quarterly) -> broadCastDate / filingDate / XBRL XML
+    Fetches NSE's official bulk Integrated Filing Financial Results CSV for both Mainboard
+    (equities) and SME (sme) in 2 HTTP calls (~2-3s total covering ~3,000+ NSE listed stocks).
+    For each (symbol, quarter_end), strictly selects the ORIGINAL announcement broadcast
+    timestamp rather than any later XBRL revision or Governance filing.
+    """
+    now = time.time()
+    with _NSE_BULK_FIN_LOCK:
+        if not force_refresh and _NSE_BULK_FIN_DATES_CACHE["data"] and (now - _NSE_BULK_FIN_DATES_CACHE["ts"]) < 1800:
+            return _NSE_BULK_FIN_DATES_CACHE["data"]
+
+    try:
+        s = _get_nse_results_session()
+        to_d = datetime.now(IST).strftime("%d-%m-%Y")
+        from_d = (datetime.now(IST) - timedelta(days=days_back)).strftime("%d-%m-%Y")
+        raw_by_sym: Dict[str, Dict[str, List[Dict[str, str]]]] = {}
+
+        for idx in ("equities", "sme"):
+            url = (
+                f"https://www.nseindia.com/api/integrated-filing-results"
+                f"?index={idx}&from_date={from_d}&to_date={to_d}&csv=true"
+            )
+            try:
+                r = s.get(url, timeout=25)
+                if r.status_code != 200 or len(r.text) < 60:
+                    continue
+                reader = csv.DictReader(io.StringIO(r.text.lstrip("\ufeff")))
+                for raw_row in reader:
+                    row = {k.strip(): (v.strip() if isinstance(v, str) else v) for k, v in raw_row.items() if k}
+                    sym = (row.get("SYMBOL") or "").strip().upper()
+                    if not sym:
+                        continue
+                    details = (row.get("DETAILS") or "").upper()
+                    xbrl = (row.get("XBRL") or "").upper()
+                    aud = (row.get("AUDITED / UNAUDITED") or "").strip()
+                    cons = (row.get("CONSOLIDATED / STANDALONE") or "").strip()
+                    if "GOVERNANCE" in details or "GOVERNANCE" in xbrl:
+                        continue
+                    if not (aud or cons or "INDAS" in xbrl or "BANKING" in xbrl or "INSURANCE" in xbrl):
+                        continue
+                    qe_raw = row.get("QUARTER END DATE") or ""
+                    qe_iso = parse_to_iso(qe_raw)[:10] if qe_raw else ""
+                    raw_by_sym.setdefault(sym, {}).setdefault(qe_iso, []).append(row)
+            except Exception as e:
+                logger.debug(f"NSE bulk integrated filing CSV ({idx}) error: {e}")
+
+        resolved: Dict[str, Dict[str, Any]] = {}
+        for sym, qe_map in raw_by_sym.items():
+            quarters_resolved: Dict[str, Dict[str, Any]] = {}
+            for qe_iso, recs in qe_map.items():
+                orig_recs = [
+                    x for x in recs
+                    if (x.get("TYPE OF SUBMISSION") or "").lower() in ("original", "new")
+                    and not (x.get("REVISED DATE/TIME") or "").strip()
+                    and (x.get("BROADCAST DATE/TIME") or x.get("EXCHANGE DISSEMINATION TIME"))
+                ]
+                is_revision_only = not bool(orig_recs)
+                pool = orig_recs if orig_recs else recs
+                cands = []
+                for x in pool:
+                    raw_dt = (
+                        (x.get("BROADCAST DATE/TIME") or "").strip()
+                        or (x.get("EXCHANGE DISSEMINATION TIME") or "").strip()
+                        or (x.get("REVISED DATE/TIME") or "").strip()
+                    )
+                    iso = parse_to_iso(raw_dt) if raw_dt else ""
+                    if iso:
+                        cands.append((iso, x))
+                if not cands:
+                    continue
+                cands.sort(key=lambda t: t[0])
+                best_iso, best_row = cands[0]
+                quarters_resolved[qe_iso] = {
+                    "announcement_date_iso": best_iso,
+                    "xbrl_url": best_row.get("XBRL") or None,
+                    "pdf_url": None,
+                    "qe_date": best_row.get("QUARTER END DATE") or qe_iso,
+                    "qe_iso": qe_iso,
+                    "is_revision_only": is_revision_only,
+                    "submission_type": best_row.get("TYPE OF SUBMISSION") or "",
+                    "source": "nse_integrated_bulk_original" if not is_revision_only else "nse_integrated_bulk_revision",
+                }
+            if quarters_resolved:
+                latest_qe = max(quarters_resolved.keys())
+                entry = dict(quarters_resolved[latest_qe])
+                entry["by_quarter"] = quarters_resolved
+                resolved[sym] = entry
+
+        if resolved:
+            with _NSE_BULK_FIN_LOCK:
+                _NSE_BULK_FIN_DATES_CACHE["data"] = resolved
+                _NSE_BULK_FIN_DATES_CACHE["ts"] = time.time()
+            logger.info(f"Loaded NSE bulk original financial result dates for {len(resolved)} symbols.")
+        return resolved
+    except Exception as e:
+        logger.debug(f"_get_nse_bulk_financial_dates_map error: {e}")
+        return _NSE_BULK_FIN_DATES_CACHE.get("data") or {}
+
+
+def fetch_nse_financial_result_date(
+    symbol: str,
+    session: Any = None,
+    target_qe_iso: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """
+    Fetches the authoritative ORIGINAL financial results filing date & XBRL URL for a symbol from NSE:
+    1. Cached bulk NSE Integrated Filing Financial Results CSV (Original broadcast timestamp preferred)
+    2. If only a Revision filing exists, extracts original board-meeting approval date from XBRL XML
+    3. Per-symbol NSE integrated-filing-results (Original rows preferred over Revisions)
+    4. Per-symbol NSE corporates-financial-results fallback
     """
     clean_sym = str(symbol or "").replace(".NS", "").replace(".BO", "").strip().upper()
     if not clean_sym:
         return None
+
+    # 1. Instant lookup from NSE bulk CSV map (avoids per-symbol throttling & guarantees Original timestamp)
+    bulk_map = _get_nse_bulk_financial_dates_map()
+    if clean_sym in bulk_map:
+        entry = bulk_map[clean_sym]
+        by_q = entry.get("by_quarter") or {}
+        chosen = by_q.get(target_qe_iso) if (target_qe_iso and target_qe_iso in by_q) else entry
+        if chosen:
+            res = dict(chosen)
+            res.pop("by_quarter", None)
+            if res.get("is_revision_only") and res.get("xbrl_url"):
+                bm_iso = extract_result_announcement_date_from_xbrl(res["xbrl_url"], session=session)
+                if bm_iso and bm_iso[:10] < str(res.get("announcement_date_iso") or "9999")[:10]:
+                    res["announcement_date_iso"] = bm_iso
+                    res["source"] = "nse_xbrl_board_meeting"
+            return res
+
+    # 2. Per-symbol fallback against NSE APIs
     try:
         s = session or _get_nse_results_session()
         r = s.get(f"https://www.nseindia.com/api/integrated-filing-results?index=equities&symbol={clean_sym}", timeout=10)
@@ -2273,17 +2440,49 @@ def fetch_nse_financial_result_date(symbol: str, session: Any = None) -> Optiona
                 if "financial" in str(x.get("type", "")).lower()
             ]
             if fin_rows:
-                rec = fin_rows[0]
-                raw_dt = rec.get("broadcast_Date") or rec.get("creation_Date")
+                # Group by quarter end date; pick target_qe_iso if matched, else latest quarter
+                by_qe: Dict[str, List[Dict[str, Any]]] = {}
+                for x in fin_rows:
+                    q_iso = parse_to_iso(x.get("qe_Date") or "")[:10]
+                    by_qe.setdefault(q_iso, []).append(x)
+                sel_qe = target_qe_iso if (target_qe_iso and target_qe_iso in by_qe) else max(by_qe.keys())
+                q_rows = by_qe[sel_qe]
+
+                # Strictly prefer ORIGINAL (non-revised) rows with broadcast_Date
+                orig_rows = [
+                    x for x in q_rows
+                    if not x.get("revised_Date") and (x.get("broadcast_Date") or x.get("creation_Date"))
+                ]
+                if orig_rows:
+                    cands = []
+                    for x in orig_rows:
+                        iso = parse_to_iso(x.get("broadcast_Date") or x.get("creation_Date"))
+                        if iso:
+                            cands.append((iso, x))
+                    if cands:
+                        cands.sort(key=lambda t: t[0])
+                        iso, rec = cands[0]
+                        pdf_a = rec.get("pdf_attach")
+                        return {
+                            "announcement_date_iso": iso,
+                            "xbrl_url": rec.get("xbrl"),
+                            "pdf_url": pdf_a if (pdf_a and "null" not in str(pdf_a)) else None,
+                            "qe_date": rec.get("qe_Date"),
+                            "source": "nse_integrated_original",
+                        }
+
+                # Only revised rows exist for this quarter: extract original board meeting date from XBRL first
+                rec = q_rows[0]
                 xbrl_url = rec.get("xbrl")
-                iso = parse_to_iso(raw_dt) if raw_dt else None
-                if not iso and xbrl_url:
-                    iso = extract_result_announcement_date_from_xbrl(xbrl_url, session=s)
+                iso = extract_result_announcement_date_from_xbrl(xbrl_url, session=s) if xbrl_url else None
+                if not iso:
+                    iso = parse_to_iso(rec.get("broadcast_Date") or rec.get("creation_Date"))
                 if iso:
+                    pdf_a = rec.get("pdf_attach")
                     return {
                         "announcement_date_iso": iso,
                         "xbrl_url": xbrl_url,
-                        "pdf_url": rec.get("pdf_attach") if rec.get("pdf_attach") and "null" not in str(rec.get("pdf_attach")) else None,
+                        "pdf_url": pdf_a if (pdf_a and "null" not in str(pdf_a)) else None,
                         "qe_date": rec.get("qe_Date"),
                         "source": "nse_integrated_xbrl",
                     }
@@ -2309,6 +2508,1073 @@ def fetch_nse_financial_result_date(symbol: str, session: Any = None) -> Optiona
     except Exception as e:
         logger.debug(f"fetch_nse_financial_result_date error for {clean_sym}: {e}")
     return None
+
+
+# ============================================================================
+# DIRECT SEBI XBRL FINANCIAL RESULTS EXTRACTOR & FULL-UNIVERSE BULK INGESTION
+# ============================================================================
+
+_NSE_MULTI_Q_XBRL_CACHE: Dict[str, Any] = {"ts": 0.0, "data": {}}
+_NSE_MULTI_Q_LOCK = threading.Lock()
+_XBRL_THREAD_LOCAL = threading.local()
+_XBRL_INDEX_CACHE_FILE = get_data_path("nse_xbrl_index_cache.json")
+
+
+def _get_thread_local_archive_session():
+    """
+    Returns a thread-local curl_cffi browser session for nsearchives downloads.
+    Deliberately avoids hitting www.nseindia.com homepage from worker threads to prevent Akamai WAF bursts.
+    """
+    now = time.time()
+    sess = getattr(_XBRL_THREAD_LOCAL, "session", None)
+    ts = getattr(_XBRL_THREAD_LOCAL, "ts", 0.0)
+    if sess is None or (now - ts) > 900:
+        from curl_cffi import requests as cffi_requests
+        sess = cffi_requests.Session(impersonate="chrome120")
+        _XBRL_THREAD_LOCAL.session = sess
+        _XBRL_THREAD_LOCAL.ts = now
+    return sess
+
+
+def _qe_iso_to_period_label(qe_iso: str) -> str:
+    """Converts '2026-09-30' into 'Sep 2026'."""
+    try:
+        dt = datetime.strptime(str(qe_iso)[:10], "%Y-%m-%d")
+        return dt.strftime("%b %Y")
+    except Exception:
+        return str(qe_iso or "")
+
+
+def _qe_iso_to_fy_label(qe_iso: str, is_half_yearly: bool = False) -> str:
+    """Converts '2026-09-30' into 'Q2 FY27' or 'H1 FY27' (for SME half-yearly)."""
+    p_lbl = _qe_iso_to_period_label(qe_iso)
+    if not is_half_yearly:
+        return to_fy_quarter(p_lbl)
+    try:
+        dt = datetime.strptime(str(qe_iso)[:10], "%Y-%m-%d")
+        y = dt.year
+        m = dt.month
+        if m in (7, 8, 9, 10):
+            return f"H1 FY{str(y + 1)[2:]}"
+        elif m in (1, 2, 3, 4):
+            return f"H2 FY{str(y)[2:]}"
+    except Exception:
+        pass
+    return to_fy_quarter(p_lbl)
+
+
+def extract_financials_from_xbrl(xbrl_url: str, session: Any = None, rate_limit_flag: Optional[List[bool]] = None) -> Optional[Dict[str, Any]]:
+    """
+    Downloads and parses an official SEBI XBRL financial results XML filing from NSE Archives.
+    Supports INDAS, BANKING, INSURANCE, and NONINDAS (SME) taxonomies.
+    All monetary values in SEBI XBRL XML are normalized to exact INR Rupees and converted to INR Crores (/ 1e7).
+    """
+    if not xbrl_url or not str(xbrl_url).startswith("http"):
+        return None
+    import xml.etree.ElementTree as ET
+
+    try:
+        s = session or _get_thread_local_archive_session()
+        fetch_url = str(xbrl_url).replace("https://nsearchives.nseindia.in/", "https://nsearchives.nseindia.com/").replace("http://nsearchives.nseindia.in/", "https://nsearchives.nseindia.com/")
+        req_headers = {
+            "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            "Accept": "application/xml,text/xml,*/*",
+            "Accept-Language": "en-US,en;q=0.9",
+            "Referer": "https://www.nseindia.com/",
+        }
+        r = s.get(fetch_url, headers=req_headers, timeout=10)
+        if r.status_code in (403, 404, 429) and fetch_url != xbrl_url:
+            r = s.get(xbrl_url, headers=req_headers, timeout=10)
+        if r.status_code in (403, 429):
+            if rate_limit_flag is not None:
+                rate_limit_flag.append(True)
+            return None
+        if r.status_code != 200 or not r.content or len(r.content) < 200:
+            return None
+
+        root = ET.fromstring(r.content)
+        duration_contexts: Dict[str, tuple] = {}
+        for elem in root.iter():
+            local = elem.tag.split("}")[-1]
+            if local == "context":
+                cid = elem.get("id") or ""
+                sd, ed = None, None
+                has_dim = False
+                for sub in elem.iter():
+                    sl = sub.tag.split("}")[-1]
+                    if sl == "startDate" and sub.text:
+                        sd = sub.text.strip()[:10]
+                    elif sl == "endDate" and sub.text:
+                        ed = sub.text.strip()[:10]
+                    elif sl in ("explicitMember", "typedMember"):
+                        has_dim = True
+                if cid and sd and ed and not has_dim:
+                    try:
+                        d_days = (datetime.strptime(ed, "%Y-%m-%d") - datetime.strptime(sd, "%Y-%m-%d")).days
+                        if 40 <= d_days <= 400:
+                            duration_contexts[cid] = (sd, ed, d_days)
+                    except Exception:
+                        pass
+
+        if not duration_contexts:
+            return None
+
+        if "OneD" in duration_contexts:
+            target_cid = "OneD"
+        else:
+            latest_ed = max(v[1] for v in duration_contexts.values())
+            same_end = [(cid, v) for cid, v in duration_contexts.items() if v[1] == latest_ed]
+            same_end.sort(key=lambda item: item[1][2])
+            target_cid = same_end[0][0]
+
+        sd, ed, d_days = duration_contexts[target_cid]
+        if d_days > 240:
+            return None
+        is_half_yearly = 125 <= d_days <= 240
+
+        facts: Dict[str, float] = {}
+        board_meeting_iso: Optional[str] = None
+        is_banking = "BANKING" in str(xbrl_url).upper()
+
+        for elem in root.iter():
+            local = elem.tag.split("}")[-1]
+            txt = (elem.text or "").strip()
+            if not txt:
+                continue
+            if board_meeting_iso is None and local in (
+                "DateOfBoardMeetingWhenFinancialResultsWereApproved",
+                "DateOfBoardMeetingInWhichFinancialResultsWereApproved",
+                "DateOfApprovalOfFinancialResults",
+            ):
+                bm = parse_to_iso(txt)
+                if bm and len(bm) >= 10:
+                    board_meeting_iso = bm
+
+            cid = elem.get("contextRef")
+            if cid != target_cid:
+                continue
+            try:
+                val = float(txt.replace(",", ""))
+                if local not in facts:
+                    facts[local] = val
+            except Exception:
+                continue
+
+        if not facts:
+            return None
+
+        def _get_cr(tag_list: List[str]) -> Optional[float]:
+            for t in tag_list:
+                if t in facts:
+                    return round(facts[t] / 1e7, 2)
+            return None
+
+        def _get_eps(tag_list: List[str]) -> Optional[float]:
+            for t in tag_list:
+                if t in facts:
+                    return round(facts[t], 2)
+            return None
+
+        rev_cr = _get_cr([
+            "RevenueFromOperations",
+            "IncomeFromOperations",
+            "InterestEarned",
+            "Income",
+            "TotalIncome",
+        ])
+
+        pat_cr = _get_cr([
+            "ProfitLossForPeriod",
+            "ProfitLossForThePeriod",
+            "ProfitLossForPeriodFromContinuingOperations",
+            "ProfitLossAfterTaxesMinorityInterestAndShareOfProfitLossOfAssociates",
+            "ProfitLossFromOrdinaryActivitiesAfterTax",
+            "NetProfitLossForThePeriod",
+        ])
+
+        ebitda_cr = None
+        if is_banking or "OperatingProfitBeforeProvisionAndContingencies" in facts:
+            ebitda_cr = _get_cr([
+                "OperatingProfitBeforeProvisionAndContingencies",
+                "OperatingProfit",
+                "ProfitLossFromOrdinaryActivitiesBeforeTax",
+            ])
+        if ebitda_cr is None:
+            pbt = _get_cr([
+                "ProfitBeforeExceptionalItemsAndTax",
+                "ProfitBeforeTax",
+                "ProfitLossFromOrdinaryActivitiesBeforeTax",
+            ])
+            if pbt is not None:
+                fin_cost = _get_cr(["FinanceCosts", "Interest"]) or 0.0
+                depr = _get_cr([
+                    "DepreciationDepletionAndAmortisationExpense",
+                    "DepreciationAndAmortisationExpense",
+                    "Depreciation",
+                ]) or 0.0
+                other_inc = _get_cr(["OtherIncome"]) or 0.0
+                ebitda_cr = round(pbt + fin_cost + depr - other_inc, 2)
+            else:
+                ebitda_cr = _get_cr(["OperatingProfit", "ProfitBeforeTax"])
+
+        eps = _get_eps([
+            "BasicEarningsLossPerShareFromContinuingAndDiscontinuedOperations",
+            "BasicEarningsLossPerShareFromContinuingOperations",
+            "BasicEarningsPerShareAfterExtraordinaryItems",
+            "BasicEarningsPerShareBeforeExtraordinaryItems",
+            "BasicEarningsPerShare",
+            "DilutedEarningsLossPerShareFromContinuingAndDiscontinuedOperations",
+        ])
+
+        if rev_cr is None and pat_cr is None:
+            return None
+
+        return {
+            "revenue_cr": rev_cr,
+            "ebitda_cr": ebitda_cr,
+            "pat_cr": pat_cr,
+            "eps": eps,
+            "start_date": sd,
+            "end_date": ed,
+            "duration_days": d_days,
+            "is_half_yearly": is_half_yearly,
+            "is_banking": is_banking,
+            "board_meeting_iso": board_meeting_iso,
+        }
+    except Exception as e:
+        logger.debug(f"extract_financials_from_xbrl error for {xbrl_url}: {e}")
+        return None
+
+
+def _get_nse_multi_quarter_xbrl_map(force_refresh: bool = False) -> Dict[str, Dict[str, Any]]:
+    """
+    Fetches NSE's official bulk Integrated Filing Financial Results CSV across 4 rolling windows
+    covering ~15 months for BOTH Mainboard (equities) and SME (sme) in ~8 fast CSV requests.
+    Persists to data/nse_xbrl_index_cache.json (12-hour TTL) so NSE endpoints are never hammered.
+    """
+    now_ts = time.time()
+    with _NSE_MULTI_Q_LOCK:
+        if not force_refresh and _NSE_MULTI_Q_XBRL_CACHE["data"] and (now_ts - _NSE_MULTI_Q_XBRL_CACHE["ts"]) < 3600:
+            return _NSE_MULTI_Q_XBRL_CACHE["data"]
+
+    # Check disk cache (12-hour TTL) before touching NSE
+    if not force_refresh and _XBRL_INDEX_CACHE_FILE.exists():
+        try:
+            age = now_ts - _XBRL_INDEX_CACHE_FILE.stat().st_mtime
+            if age < 12 * 3600:
+                with open(_XBRL_INDEX_CACHE_FILE, "r", encoding="utf-8") as f:
+                    cached = json.load(f)
+                if isinstance(cached, dict) and len(cached) >= 500:
+                    with _NSE_MULTI_Q_LOCK:
+                        _NSE_MULTI_Q_XBRL_CACHE["data"] = cached
+                        _NSE_MULTI_Q_XBRL_CACHE["ts"] = now_ts
+                    return cached
+        except Exception:
+            pass
+
+    try:
+        s = _get_nse_results_session()
+        today_dt = datetime.now(IST)
+        windows = [
+            (today_dt - timedelta(days=120), today_dt),
+            (today_dt - timedelta(days=215), today_dt - timedelta(days=119)),
+            (today_dt - timedelta(days=315), today_dt - timedelta(days=214)),
+            (today_dt - timedelta(days=465), today_dt - timedelta(days=340)),
+        ]
+
+        raw_by_sym: Dict[str, Dict[str, Any]] = {}
+
+        for w_from, w_to in windows:
+            f_str = w_from.strftime("%d-%m-%Y")
+            t_str = w_to.strftime("%d-%m-%Y")
+            for idx in ("equities", "sme"):
+                url = (
+                    f"https://www.nseindia.com/api/integrated-filing-results"
+                    f"?index={idx}&from_date={f_str}&to_date={t_str}&csv=true"
+                )
+                try:
+                    r = s.get(url, timeout=25)
+                    if r.status_code != 200 or len(r.text) < 60:
+                        continue
+                    reader = csv.DictReader(io.StringIO(r.text.lstrip("\ufeff")))
+                    for raw_row in reader:
+                        row = {k.strip(): (v.strip() if isinstance(v, str) else v) for k, v in raw_row.items() if k}
+                        sym = (row.get("SYMBOL") or "").strip().upper()
+                        if not sym:
+                            continue
+                        details = (row.get("DETAILS") or "").upper()
+                        xbrl = (row.get("XBRL") or "").strip()
+                        xbrl_up = xbrl.upper()
+                        aud = (row.get("AUDITED / UNAUDITED") or "").strip()
+                        cons = (row.get("CONSOLIDATED / STANDALONE") or "").strip()
+                        if "GOVERNANCE" in details or "GOVERNANCE" in xbrl_up:
+                            continue
+                        if not (aud or cons or "INDAS" in xbrl_up or "BANKING" in xbrl_up or "INSURANCE" in xbrl_up):
+                            continue
+                        if not xbrl.startswith("http"):
+                            continue
+                        qe_raw = row.get("QUARTER END DATE") or ""
+                        qe_iso = parse_to_iso(qe_raw)[:10] if qe_raw else ""
+                        if len(qe_iso) != 10:
+                            continue
+                        entry = raw_by_sym.setdefault(sym, {
+                            "company": row.get("COMPANY NAME") or sym,
+                            "is_sme": (idx == "sme"),
+                            "exchange": "NSE SME" if idx == "sme" else "NSE",
+                            "raw_quarters": {},
+                        })
+                        if not entry["company"] or entry["company"] == sym:
+                            entry["company"] = row.get("COMPANY NAME") or sym
+                        if idx == "equities":
+                            entry["is_sme"] = False
+                            entry["exchange"] = "NSE"
+                        entry["raw_quarters"].setdefault(qe_iso, []).append(row)
+                except Exception as e:
+                    logger.debug(f"NSE multi-quarter CSV ({idx} {f_str}..{t_str}) error: {e}")
+
+        resolved: Dict[str, Dict[str, Any]] = {}
+        for sym, info in raw_by_sym.items():
+            q_resolved: Dict[str, Dict[str, Any]] = {}
+            for qe_iso, recs in info["raw_quarters"].items():
+                orig_recs = [
+                    x for x in recs
+                    if (x.get("TYPE OF SUBMISSION") or "").lower() in ("original", "new")
+                    and not (x.get("REVISED DATE/TIME") or "").strip()
+                    and (x.get("BROADCAST DATE/TIME") or x.get("EXCHANGE DISSEMINATION TIME"))
+                ]
+                is_rev_only = not bool(orig_recs)
+                date_pool = orig_recs if orig_recs else recs
+                date_cands = []
+                for x in date_pool:
+                    raw_dt = (
+                        (x.get("BROADCAST DATE/TIME") or "").strip()
+                        or (x.get("EXCHANGE DISSEMINATION TIME") or "").strip()
+                        or (x.get("REVISED DATE/TIME") or "").strip()
+                    )
+                    iso = parse_to_iso(raw_dt) if raw_dt else ""
+                    if iso:
+                        date_cands.append(iso)
+                best_orig_iso = min(date_cands) if date_cands else ""
+
+                def _xbrl_rank(x: Dict[str, str]):
+                    is_cons = 1 if "consolidat" in (x.get("CONSOLIDATED / STANDALONE") or "").lower() else 0
+                    dt_raw = (x.get("REVISED DATE/TIME") or "").strip() or (x.get("BROADCAST DATE/TIME") or "").strip()
+                    dt_iso = parse_to_iso(dt_raw) if dt_raw else ""
+                    return (is_cons, dt_iso)
+
+                recs_with_xbrl = [x for x in recs if (x.get("XBRL") or "").startswith("http")]
+                if not recs_with_xbrl:
+                    continue
+                recs_with_xbrl.sort(key=_xbrl_rank, reverse=True)
+                best_xbrl_row = recs_with_xbrl[0]
+
+                q_resolved[qe_iso] = {
+                    "qe_iso": qe_iso,
+                    "qe_date": best_xbrl_row.get("QUARTER END DATE") or qe_iso,
+                    "announcement_date_iso": best_orig_iso,
+                    "is_revision_only": is_rev_only,
+                    "xbrl_url": best_xbrl_row.get("XBRL"),
+                    "consolidated": "consolidat" in (best_xbrl_row.get("CONSOLIDATED / STANDALONE") or "").lower(),
+                }
+            if q_resolved:
+                resolved[sym] = {
+                    "symbol": sym,
+                    "company": info["company"],
+                    "is_sme": info["is_sme"],
+                    "exchange": info["exchange"],
+                    "quarters": q_resolved,
+                }
+
+        if resolved:
+            with _NSE_MULTI_Q_LOCK:
+                _NSE_MULTI_Q_XBRL_CACHE["data"] = resolved
+                _NSE_MULTI_Q_XBRL_CACHE["ts"] = time.time()
+            try:
+                with open(_XBRL_INDEX_CACHE_FILE, "w", encoding="utf-8") as f:
+                    json.dump(resolved, f)
+            except Exception:
+                pass
+            logger.info(f"Loaded multi-quarter NSE SEBI XBRL index for {len(resolved)} Mainboard + SME symbols.")
+            return resolved
+    except Exception as e:
+        logger.warning(f"_get_nse_multi_quarter_xbrl_map error: {e}")
+
+    # Stale disk fallback if NSE temporarily rate-limited
+    if _XBRL_INDEX_CACHE_FILE.exists():
+        try:
+            with open(_XBRL_INDEX_CACHE_FILE, "r", encoding="utf-8") as f:
+                cached = json.load(f)
+            if isinstance(cached, dict) and cached:
+                return cached
+        except Exception:
+            pass
+    return _NSE_MULTI_Q_XBRL_CACHE.get("data") or {}
+
+
+def _build_xbrl_metric_block(
+    c: Optional[float],
+    p: Optional[float],
+    y: Optional[float],
+    is_pct: bool = False,
+) -> Optional[Dict[str, Any]]:
+    if c is None:
+        return None
+    if is_pct:
+        yoy_bps = round((c - y) * 100) if y is not None else None
+        qoq_bps = round((c - p) * 100) if p is not None else None
+        yoy_str = f"{yoy_bps:+d} bps" if yoy_bps is not None else "-"
+        qoq_str = f"{qoq_bps:+d} bps" if qoq_bps is not None else "-"
+        is_yoy_pos = (yoy_bps >= 0) if yoy_bps is not None else (c >= 0)
+        is_qoq_pos = (qoq_bps >= 0) if qoq_bps is not None else (c >= 0)
+        if c < 0:
+            is_yoy_pos = False
+            is_qoq_pos = False
+        return {
+            "curr": f"{c:.1f}%",
+            "prior": f"{p:.1f}%" if p is not None else "-",
+            "yoy": f"{y:.1f}%" if y is not None else "-",
+            "yoy_pct": yoy_str,
+            "qoq_pct": qoq_str,
+            "is_yoy_pos": is_yoy_pos,
+            "is_qoq_pos": is_qoq_pos,
+            "raw_curr": round(c, 2),
+            "raw_prior": round(p, 2) if p is not None else None,
+            "raw_yoy": round(y, 2) if y is not None else None,
+        }
+
+    def _fmt(num: Optional[float]) -> str:
+        if num is None:
+            return "-"
+        if abs(num) >= 100:
+            return f"{num:,.0f}"
+        return f"{num:,.2f}"
+
+    yoy_chg = round(((c - y) / abs(y)) * 100, 1) if (y is not None and abs(y) > 1e-6) else None
+    qoq_chg = round(((c - p) / abs(p)) * 100, 1) if (p is not None and abs(p) > 1e-6) else None
+    yoy_str = f"{'+' if yoy_chg > 0 else ''}{yoy_chg:.0f}%" if yoy_chg is not None else "-"
+    qoq_str = f"{'+' if qoq_chg > 0 else ''}{qoq_chg:.0f}%" if qoq_chg is not None else "-"
+    return {
+        "curr": _fmt(c),
+        "prior": _fmt(p),
+        "yoy": _fmt(y),
+        "yoy_pct": yoy_str,
+        "qoq_pct": qoq_str,
+        "is_yoy_pos": (yoy_chg >= 0) if yoy_chg is not None else (c >= 0),
+        "is_qoq_pos": (qoq_chg >= 0) if qoq_chg is not None else (c >= 0),
+        "raw_curr": c,
+        "raw_prior": p,
+        "raw_yoy": y,
+    }
+
+
+def build_widget_from_xbrl(
+    symbol: str,
+    sym_bundle: Dict[str, Any],
+    session: Any = None,
+    rate_limit_flag: Optional[List[bool]] = None,
+) -> Optional[Dict[str, Any]]:
+    """
+    Constructs a full results widget directly from official NSE SEBI XBRL XML filings
+    (current, prior QoQ/HoH, and YoY quarters) without requiring yfinance quarterly tables.
+    """
+    clean_sym = str(symbol or "").replace(".NS", "").replace(".BO", "").strip().upper()
+    quarters = sym_bundle.get("quarters") or {}
+    if not clean_sym or not quarters:
+        return None
+
+    today_iso = datetime.now(IST).strftime("%Y-%m-%d")
+    valid_qes = sorted([q for q in quarters.keys() if len(q) == 10 and q <= today_iso])
+    if not valid_qes:
+        valid_qes = sorted(quarters.keys())
+    if not valid_qes:
+        return None
+
+    sess = session or _get_thread_local_archive_session()
+
+    curr_qe = None
+    curr_fin = None
+    for cand_qe in reversed(valid_qes[-2:]):
+        q_meta = quarters[cand_qe]
+        parsed = extract_financials_from_xbrl(q_meta.get("xbrl_url"), session=sess, rate_limit_flag=rate_limit_flag)
+        if parsed and (parsed.get("revenue_cr") is not None or parsed.get("pat_cr") is not None):
+            curr_qe = cand_qe
+            curr_fin = parsed
+            break
+        if rate_limit_flag:
+            return None
+
+    if not curr_qe or not curr_fin:
+        return None
+
+    curr_meta = quarters[curr_qe]
+    is_half_yearly = bool(curr_fin.get("is_half_yearly"))
+    try:
+        curr_dt = datetime.strptime(curr_qe, "%Y-%m-%d")
+    except Exception:
+        return None
+
+    prior_qe = None
+    yoy_qe = None
+    p_min, p_max = (140, 225) if is_half_yearly else (60, 125)
+    for q_iso in valid_qes:
+        if q_iso >= curr_qe:
+            continue
+        try:
+            diff_d = (curr_dt - datetime.strptime(q_iso, "%Y-%m-%d")).days
+        except Exception:
+            continue
+        if p_min <= diff_d <= p_max:
+            prior_qe = q_iso
+        elif 330 <= diff_d <= 405:
+            yoy_qe = q_iso
+
+    prior_fin = extract_financials_from_xbrl(quarters[prior_qe]["xbrl_url"], session=sess, rate_limit_flag=rate_limit_flag) if prior_qe else None
+    yoy_fin = extract_financials_from_xbrl(quarters[yoy_qe]["xbrl_url"], session=sess, rate_limit_flag=rate_limit_flag) if yoy_qe else None
+
+    def _val(fin: Optional[Dict[str, Any]], key: str) -> Optional[float]:
+        return fin.get(key) if fin else None
+
+    rc, rp, ry = _val(curr_fin, "revenue_cr"), _val(prior_fin, "revenue_cr"), _val(yoy_fin, "revenue_cr")
+    ec, ep, ey = _val(curr_fin, "ebitda_cr"), _val(prior_fin, "ebitda_cr"), _val(yoy_fin, "ebitda_cr")
+    pc, pp, py = _val(curr_fin, "pat_cr"), _val(prior_fin, "pat_cr"), _val(yoy_fin, "pat_cr")
+    eps_c, eps_p, eps_y = _val(curr_fin, "eps"), _val(prior_fin, "eps"), _val(yoy_fin, "eps")
+
+    opm_c = round((ec / rc) * 100, 1) if (ec is not None and rc is not None and rc > 0) else None
+    opm_p = round((ep / rp) * 100, 1) if (ep is not None and rp is not None and rp > 0) else None
+    opm_y = round((ey / ry) * 100, 1) if (ey is not None and ry is not None and ry > 0) else None
+
+    npm_c = round((pc / rc) * 100, 1) if (pc is not None and rc is not None and rc > 0) else None
+    npm_p = round((pp / rp) * 100, 1) if (pp is not None and rp is not None and rp > 0) else None
+    npm_y = round((py / ry) * 100, 1) if (py is not None and ry is not None and ry > 0) else None
+
+    rev_blk = _build_xbrl_metric_block(rc, rp, ry, is_pct=False)
+    ebitda_blk = _build_xbrl_metric_block(ec, ep, ey, is_pct=False)
+    opm_blk = _build_xbrl_metric_block(opm_c, opm_p, opm_y, is_pct=True)
+    pat_blk = _build_xbrl_metric_block(pc, pp, py, is_pct=False)
+    npm_blk = _build_xbrl_metric_block(npm_c, npm_p, npm_y, is_pct=True)
+    eps_blk = _build_xbrl_metric_block(eps_c, eps_p, eps_y, is_pct=False)
+
+    if not rev_blk and not pat_blk:
+        return None
+
+    filing_iso = str(curr_meta.get("announcement_date_iso") or "").strip()
+    if curr_meta.get("is_revision_only") and curr_fin.get("board_meeting_iso"):
+        bm_iso = str(curr_fin["board_meeting_iso"])
+        if not filing_iso or bm_iso[:10] < filing_iso[:10]:
+            filing_iso = bm_iso
+    if not filing_iso and curr_fin.get("board_meeting_iso"):
+        filing_iso = str(curr_fin["board_meeting_iso"])
+
+    meta_date = ""
+    if len(filing_iso) >= 10:
+        try:
+            meta_date = datetime.strptime(filing_iso[:10], "%Y-%m-%d").strftime("%d %b %Y")
+        except Exception:
+            meta_date = ""
+    t_part = filing_iso[11:19] if len(filing_iso) >= 19 else ""
+
+    curr_p = _qe_iso_to_period_label(curr_qe)
+    prior_p = _qe_iso_to_period_label(prior_qe) if prior_qe else "-"
+    yoy_p = _qe_iso_to_period_label(yoy_qe) if yoy_qe else "-"
+
+    curr_q_label = _qe_iso_to_fy_label(curr_qe, is_half_yearly=is_half_yearly)
+    prior_q_label = _qe_iso_to_fy_label(prior_qe, is_half_yearly=is_half_yearly) if prior_qe else "-"
+    yoy_q_label = _qe_iso_to_fy_label(yoy_qe, is_half_yearly=is_half_yearly) if yoy_qe else "-"
+
+    comp_name = str(sym_bundle.get("company") or clean_sym).strip()
+    exchange = str(sym_bundle.get("exchange") or "NSE")
+    raw_sym = f"{clean_sym}-SM.NS" if sym_bundle.get("is_sme") and not clean_sym.endswith("-SM") else f"{clean_sym}.NS"
+
+    widget = {
+        "symbol": clean_sym,
+        "raw_symbol": raw_sym,
+        "company": comp_name,
+        "exchange": exchange,
+        "quarter": curr_q_label,
+        "quarter_raw": curr_p,
+        "is_half_yearly": is_half_yearly,
+        "headline": f"{comp_name} announces Financial Results for {curr_q_label} ({curr_p})",
+        "date": meta_date,
+        "filing_date": meta_date,
+        "filing_date_iso": filing_iso,
+        "filing_time": f"{t_part} IST" if (t_part and t_part != "00:00:00") else "",
+        "pdf_url": curr_meta.get("xbrl_url") or f"https://www.nseindia.com/get-quotes/equity?symbol={clean_sym}",
+        "xbrl_url": curr_meta.get("xbrl_url"),
+        "unit": "Amount in ₹ Crores",
+        "data_source": "nse_sebi_xbrl",
+        "periods": {
+            "curr": curr_q_label,
+            "prior": prior_q_label,
+            "yoy": yoy_q_label,
+            "curr_sub": curr_p,
+            "prior_sub": prior_p,
+            "yoy_sub": yoy_p,
+        },
+        "highlights": {
+            "revenue": rev_blk,
+            "ebitda": ebitda_blk,
+            "opm": opm_blk,
+            "pat": pat_blk,
+            "npm": npm_blk,
+            "eps": eps_blk,
+        },
+    }
+
+    widget["valuation"] = get_stock_valuation_summary(
+        clean_sym,
+        stock_detail=None,
+        widget_highlights=widget["highlights"],
+        fetch_network=False,
+        is_half_yearly=is_half_yearly,
+    )
+    widget["study"] = compute_result_study_metrics(widget)
+    widget["pead"] = compute_result_pead(widget)
+    return normalize_result_widget(widget)
+
+
+def build_widget_from_yfinance(
+    symbol: str,
+    sym_bundle: Dict[str, Any],
+) -> Optional[Dict[str, Any]]:
+    """
+    Fast, zero-Akamai fallback widget builder for NSE Mainboard equities.
+    Fetches quarterly_income_stmt once from Yahoo Finance and pairs it with
+    the exact official NSE announcement date & XBRL filing URL from sym_bundle.
+    """
+    clean_sym = str(symbol or "").replace(".NS", "").replace(".BO", "").strip().upper()
+    quarters = (sym_bundle or {}).get("quarters") or {}
+    if not clean_sym or not quarters or sym_bundle.get("is_sme"):
+        return None
+    try:
+        import yfinance as yf
+        import math
+
+        q = yf.Ticker(f"{clean_sym}.NS").quarterly_income_stmt
+        if q is None or q.empty or len(q.columns) == 0:
+            return None
+
+        col_dates: List[tuple] = []
+        for col in q.columns:
+            iso = str(col)[:10]
+            if len(iso) == 10:
+                col_dates.append((iso, col))
+        col_dates.sort(key=lambda x: x[0])
+        if not col_dates:
+            return None
+
+        today_iso = datetime.now(IST).strftime("%Y-%m-%d")
+        valid_qes = sorted([k for k in quarters.keys() if len(k) == 10 and k <= today_iso])
+        target_qe = valid_qes[-1] if valid_qes else max(quarters.keys())
+
+        # Match the latest Yahoo column to target_qe (within 35 days) or take latest valid Yahoo column
+        curr_idx = len(col_dates) - 1
+        try:
+            tgt_dt = datetime.strptime(target_qe, "%Y-%m-%d")
+            best_diff = 9999
+            for idx_i, (iso_c, _) in enumerate(col_dates):
+                d = abs((tgt_dt - datetime.strptime(iso_c, "%Y-%m-%d")).days)
+                if d <= 35 and d < best_diff:
+                    best_diff = d
+                    curr_idx = idx_i
+        except Exception:
+            pass
+
+        curr_iso, curr_col = col_dates[curr_idx]
+        curr_dt = datetime.strptime(curr_iso, "%Y-%m-%d")
+
+        prior_col = None
+        prior_iso = None
+        yoy_col = None
+        yoy_iso = None
+        for idx_i in range(curr_idx - 1, -1, -1):
+            c_iso, c_col = col_dates[idx_i]
+            try:
+                diff_d = (curr_dt - datetime.strptime(c_iso, "%Y-%m-%d")).days
+            except Exception:
+                continue
+            if prior_col is None and 60 <= diff_d <= 125:
+                prior_col, prior_iso = c_col, c_iso
+            elif yoy_col is None and 330 <= diff_d <= 405:
+                yoy_col, yoy_iso = c_col, c_iso
+
+        if prior_col is None and curr_idx >= 1:
+            prior_iso, prior_col = col_dates[curr_idx - 1]
+
+        def _pick_metric(col_obj, row_names: List[str], scale: float = 1e7) -> Optional[float]:
+            if col_obj is None:
+                return None
+            for rn in row_names:
+                if rn in q.index:
+                    try:
+                        val = float(q.loc[rn, col_obj])
+                        if not math.isnan(val) and not math.isinf(val):
+                            return round(val / scale, 2) if scale != 1.0 else round(val, 2)
+                    except Exception:
+                        pass
+            return None
+
+        rev_keys = ["Total Revenue", "Operating Revenue", "Interest Income", "Total Operating Income As Reported"]
+        ebitda_keys = ["EBITDA", "Normalized EBITDA", "Operating Income", "EBIT"]
+        pat_keys = ["Net Income", "Net Income Common Stockholders", "Net Income Continuous Operations"]
+        eps_keys = ["Basic EPS", "Diluted EPS"]
+
+        rc, rp, ry = _pick_metric(curr_col, rev_keys), _pick_metric(prior_col, rev_keys), _pick_metric(yoy_col, rev_keys)
+        ec, ep, ey = _pick_metric(curr_col, ebitda_keys), _pick_metric(prior_col, ebitda_keys), _pick_metric(yoy_col, ebitda_keys)
+        pc, pp, py = _pick_metric(curr_col, pat_keys), _pick_metric(prior_col, pat_keys), _pick_metric(yoy_col, pat_keys)
+        eps_c, eps_p, eps_y = _pick_metric(curr_col, eps_keys, 1.0), _pick_metric(prior_col, eps_keys, 1.0), _pick_metric(yoy_col, eps_keys, 1.0)
+
+        if rc is None and pc is None:
+            return None
+
+        opm_c = round((ec / rc) * 100, 1) if (ec is not None and rc is not None and rc > 0) else None
+        opm_p = round((ep / rp) * 100, 1) if (ep is not None and rp is not None and rp > 0) else None
+        opm_y = round((ey / ry) * 100, 1) if (ey is not None and ry is not None and ry > 0) else None
+
+        npm_c = round((pc / rc) * 100, 1) if (pc is not None and rc is not None and rc > 0) else None
+        npm_p = round((pp / rp) * 100, 1) if (pp is not None and rp is not None and rp > 0) else None
+        npm_y = round((py / ry) * 100, 1) if (py is not None and ry is not None and ry > 0) else None
+
+        rev_blk = _build_xbrl_metric_block(rc, rp, ry, is_pct=False)
+        ebitda_blk = _build_xbrl_metric_block(ec, ep, ey, is_pct=False)
+        opm_blk = _build_xbrl_metric_block(opm_c, opm_p, opm_y, is_pct=True)
+        pat_blk = _build_xbrl_metric_block(pc, pp, py, is_pct=False)
+        npm_blk = _build_xbrl_metric_block(npm_c, npm_p, npm_y, is_pct=True)
+        eps_blk = _build_xbrl_metric_block(eps_c, eps_p, eps_y, is_pct=False)
+
+        if not rev_blk and not pat_blk:
+            return None
+
+        curr_meta = quarters.get(target_qe) or {}
+        filing_iso = str(curr_meta.get("announcement_date_iso") or "").strip()
+        meta_date = ""
+        if len(filing_iso) >= 10:
+            try:
+                meta_date = datetime.strptime(filing_iso[:10], "%Y-%m-%d").strftime("%d %b %Y")
+            except Exception:
+                meta_date = ""
+        t_part = filing_iso[11:19] if len(filing_iso) >= 19 else ""
+
+        curr_p = _qe_iso_to_period_label(curr_iso)
+        prior_p = _qe_iso_to_period_label(prior_iso) if prior_iso else "-"
+        yoy_p = _qe_iso_to_period_label(yoy_iso) if yoy_iso else "-"
+        curr_q_label = _qe_iso_to_fy_label(curr_iso, is_half_yearly=False)
+        prior_q_label = _qe_iso_to_fy_label(prior_iso, is_half_yearly=False) if prior_iso else "-"
+        yoy_q_label = _qe_iso_to_fy_label(yoy_iso, is_half_yearly=False) if yoy_iso else "-"
+
+        comp_name = str(sym_bundle.get("company") or clean_sym).strip()
+        widget = {
+            "symbol": clean_sym,
+            "raw_symbol": f"{clean_sym}.NS",
+            "company": comp_name,
+            "exchange": str(sym_bundle.get("exchange") or "NSE"),
+            "quarter": curr_q_label,
+            "quarter_raw": curr_p,
+            "is_half_yearly": False,
+            "headline": f"{comp_name} announces Financial Results for {curr_q_label} ({curr_p})",
+            "date": meta_date,
+            "filing_date": meta_date,
+            "filing_date_iso": filing_iso,
+            "filing_time": f"{t_part} IST" if (t_part and t_part != "00:00:00") else "",
+            "pdf_url": curr_meta.get("xbrl_url") or f"https://www.nseindia.com/get-quotes/equity?symbol={clean_sym}",
+            "xbrl_url": curr_meta.get("xbrl_url"),
+            "unit": "Amount in ₹ Crores",
+            "data_source": "nse_xbrl_index+yfinance",
+            "periods": {
+                "curr": curr_q_label,
+                "prior": prior_q_label,
+                "yoy": yoy_q_label,
+                "curr_sub": curr_p,
+                "prior_sub": prior_p,
+                "yoy_sub": yoy_p,
+            },
+            "highlights": {
+                "revenue": rev_blk,
+                "ebitda": ebitda_blk,
+                "opm": opm_blk,
+                "pat": pat_blk,
+                "npm": npm_blk,
+                "eps": eps_blk,
+            },
+        }
+        widget["valuation"] = get_stock_valuation_summary(
+            clean_sym,
+            stock_detail=None,
+            widget_highlights=widget["highlights"],
+            fetch_network=False,
+            is_half_yearly=False,
+        )
+        widget["study"] = compute_result_study_metrics(widget)
+        widget["pead"] = compute_result_pead(widget)
+        return normalize_result_widget(widget)
+    except Exception as e:
+        logger.debug(f"build_widget_from_yfinance failed for {clean_sym}: {e}")
+        return None
+
+
+def sync_full_universe_results_from_xbrl(
+    max_symbols: int = 3500,
+    workers: int = 1,
+    delay_seconds: float = 0.4,
+    refresh_existing: bool = False,
+    force_csv_refresh: bool = False,
+) -> Dict[str, Any]:
+    """
+    Politely bulk-ingests quarterly and half-yearly financial results across NSE Mainboard + SME companies:
+    - Missing Mainboard stocks use fast zero-WAF Yahoo Finance statements paired with exact NSE filing dates.
+    - SME stocks & fresh quarterly filings use polite SEBI XBRL downloads with automatic 403/429 backoff.
+    """
+    t0 = time.time()
+    init_results_db()
+    xbrl_map = _get_nse_multi_quarter_xbrl_map(force_refresh=force_csv_refresh)
+    if not xbrl_map:
+        return {"discovered": 0, "ingested": 0, "failed": 0, "error": "NSE multi-quarter XBRL map unavailable"}
+
+    existing_latest_qe: Dict[str, str] = {}
+    with closing(get_db_connection()) as conn:
+        for row in conn.execute("SELECT UPPER(symbol) AS sym, period_ended, filing_date_iso FROM quarterly_results").fetchall():
+            sym = str(row["sym"] or "").strip().upper()
+            if not sym:
+                continue
+            qe_iso = _period_label_to_qe_iso(row["period_ended"]) or ""
+            if qe_iso > existing_latest_qe.get(sym, ""):
+                existing_latest_qe[sym] = qe_iso
+
+    today_iso = datetime.now(IST).strftime("%Y-%m-%d")
+    candidates: List[tuple] = []
+    for sym, bundle in xbrl_map.items():
+        if db.is_etf_or_fund(sym, bundle.get("company") or "", ""):
+            continue
+        q_keys = [q for q in (bundle.get("quarters") or {}).keys() if len(q) == 10 and q <= today_iso]
+        if not q_keys:
+            continue
+        latest_qe = max(q_keys)
+        prev_qe = existing_latest_qe.get(sym, "")
+        is_missing = sym not in existing_latest_qe
+        if refresh_existing or is_missing or (latest_qe > prev_qe):
+            orig_dt = (bundle["quarters"][latest_qe].get("announcement_date_iso") or "")
+            candidates.append((0 if is_missing else 1, 0 if not bundle.get("is_sme") else 1, orig_dt, sym, bundle))
+
+    missing_main = sorted([c for c in candidates if c[0] == 0 and c[1] == 0], key=lambda t: t[2], reverse=True)
+    missing_sme = sorted([c for c in candidates if c[0] == 0 and c[1] == 1], key=lambda t: t[2], reverse=True)
+    update_main = sorted([c for c in candidates if c[0] == 1 and c[1] == 0], key=lambda t: t[2], reverse=True)
+    update_sme = sorted([c for c in candidates if c[0] == 1 and c[1] == 1], key=lambda t: t[2], reverse=True)
+
+    # Dedicate polite NSE XBRL requests primarily to SME (not on yfinance) and fresh filings;
+    # run all missing Mainboard companies immediately via zero-WAF build_widget_from_yfinance().
+    xbrl_queue: List[tuple] = []
+    for item in missing_sme:
+        if len(xbrl_queue) < max_symbols:
+            xbrl_queue.append(item[1:])
+    ui, usi = 0, 0
+    while len(xbrl_queue) < max_symbols and (ui < len(update_main) or usi < len(update_sme)):
+        for _ in range(3):
+            if ui < len(update_main) and len(xbrl_queue) < max_symbols:
+                xbrl_queue.append(update_main[ui][1:])
+                ui += 1
+        if usi < len(update_sme) and len(xbrl_queue) < max_symbols:
+            xbrl_queue.append(update_sme[usi][1:])
+            usi += 1
+
+    ingested_widgets: List[Dict[str, Any]] = []
+    failed = 0
+    batch_buf: List[Dict[str, Any]] = []
+
+    if missing_main:
+        yf_targets = [(c[3], c[4]) for c in missing_main[:max_symbols]]
+        with ThreadPoolExecutor(max_workers=8) as yf_pool:
+            yf_futs = [yf_pool.submit(build_widget_from_yfinance, it[0], it[1]) for it in yf_targets]
+            for fut in as_completed(yf_futs):
+                try:
+                    fw = fut.result()
+                except Exception:
+                    fw = None
+                if fw and fw.get("highlights"):
+                    ingested_widgets.append(fw)
+                    batch_buf.append(fw)
+                    if len(batch_buf) >= 50:
+                        _upsert_batch_into_db(batch_buf)
+                        batch_buf = []
+                else:
+                    failed += 1
+
+    if batch_buf:
+        _upsert_batch_into_db(batch_buf)
+        batch_buf = []
+
+    abort_event = threading.Event()
+    consec_403 = [0]
+    consec_lock = threading.Lock()
+
+    def _process_one(item):
+        _, _, sym, bundle = item
+        if abort_event.is_set():
+            return ("aborted", None)
+        rl_flags: List[bool] = []
+        try:
+            w = build_widget_from_xbrl(sym, bundle, rate_limit_flag=rl_flags)
+            if delay_seconds > 0:
+                time.sleep(delay_seconds)
+            if rl_flags:
+                with consec_lock:
+                    consec_403[0] += 1
+                    if consec_403[0] >= 5:
+                        abort_event.set()
+                return ("rate_limited", None)
+            if w:
+                with consec_lock:
+                    consec_403[0] = 0
+                return ("ok", w)
+            return ("failed", None)
+        except Exception as e:
+            logger.debug(f"XBRL build failed for {sym}: {e}")
+            return ("failed", None)
+
+    if xbrl_queue:
+        with ThreadPoolExecutor(max_workers=max(1, min(workers, 2))) as pool:
+            futs = [pool.submit(_process_one, it) for it in xbrl_queue]
+            for fut in as_completed(futs):
+                try:
+                    status, payload = fut.result()
+                    if status == "ok" and payload:
+                        ingested_widgets.append(payload)
+                        batch_buf.append(payload)
+                        if len(batch_buf) >= 50:
+                            _upsert_batch_into_db(batch_buf)
+                            batch_buf = []
+                    elif status != "aborted":
+                        failed += 1
+                except Exception:
+                    failed += 1
+
+    ordered = xbrl_queue
+
+    if batch_buf:
+        _upsert_batch_into_db(batch_buf)
+
+    if ingested_widgets:
+        with _RESULTS_LOCK:
+            existing_feed = list(_RESULTS_CACHE["items"]) if _RESULTS_CACHE["items"] else load_persisted_results()
+            merged = deduplicate_results_items(ingested_widgets + existing_feed)
+            merged.sort(key=lambda x: str(x.get("filing_date_iso") or ""), reverse=True)
+            _RESULTS_CACHE["items"] = merged
+            _RESULTS_CACHE["time"] = time.time()
+        try:
+            with open(RESULTS_FILE, "w") as f:
+                json.dump(merged, f, indent=2)
+        except Exception as e:
+            logger.warning(f"Failed writing {RESULTS_FILE} after XBRL sync: {e}")
+
+    with closing(get_db_connection()) as conn:
+        total_db_syms = conn.execute("SELECT COUNT(DISTINCT symbol) FROM quarterly_results").fetchone()[0]
+
+    logger.info(
+        f"SEBI XBRL sync complete: ingested={len(ingested_widgets)}, failed={failed}, "
+        f"rate_limited={abort_event.is_set()}, total_db_symbols={total_db_syms}, elapsed={round(time.time() - t0, 1)}s"
+    )
+    return {
+        "discovered": len(ordered),
+        "ingested": len(ingested_widgets),
+        "failed": failed,
+        "rate_limited": abort_event.is_set(),
+        "total_xbrl_universe": len(xbrl_map),
+        "total_db_symbols": total_db_syms,
+        "elapsed_sec": round(time.time() - t0, 2),
+    }
+
+
+def reconcile_original_result_dates(force_refresh: bool = False) -> Dict[str, Any]:
+    """
+    Audits and repairs all persisted quarterly_results rows (terminal.db + results_feed.json)
+    against NSE's official bulk Integrated Filing Financial Results CSV (and XBRL board-meeting
+    approval dates for revision-only filings), restoring exact original announcement dates and
+    recomputing PEAD post-earnings drift from the authentic announcement day.
+    """
+    t0 = time.time()
+    init_results_db()
+    bulk_map = _get_nse_bulk_financial_dates_map(days_back=200, force_refresh=force_refresh)
+    if not bulk_map:
+        return {"checked": 0, "updated": 0, "error": "NSE bulk filing feed unavailable"}
+
+    session = _get_nse_results_session()
+    updated_items: List[Dict[str, Any]] = []
+    repaired_samples: List[Dict[str, Any]] = []
+
+    with closing(get_db_connection()) as conn:
+        rows = conn.execute("""
+            SELECT id, symbol, quarter, quarter_label, period_ended, filing_date, filing_date_iso, raw_json
+            FROM quarterly_results
+        """).fetchall()
+
+    for r in rows:
+        sym = str(r["symbol"] or "").replace(".NS", "").replace(".BO", "").strip().upper()
+        if not sym or sym not in bulk_map:
+            continue
+        entry = bulk_map[sym]
+        by_q = entry.get("by_quarter") or {}
+        target_qe = _period_label_to_qe_iso(r["period_ended"])
+        chosen = by_q.get(target_qe) if (target_qe and target_qe in by_q) else entry
+        if not chosen:
+            continue
+
+        new_iso = str(chosen.get("announcement_date_iso") or "").strip()
+        if chosen.get("is_revision_only") and chosen.get("xbrl_url"):
+            bm_iso = extract_result_announcement_date_from_xbrl(chosen["xbrl_url"], session=session)
+            if bm_iso and (not new_iso or bm_iso[:10] < new_iso[:10]):
+                new_iso = bm_iso
+        if len(new_iso) < 10:
+            continue
+
+        cur_iso = str(r["filing_date_iso"] or "").strip()
+        if cur_iso[:10] == new_iso[:10] and cur_iso == new_iso:
+            continue
+
+        try:
+            item = json.loads(r["raw_json"]) if r["raw_json"] else {}
+        except Exception:
+            item = {}
+        if not isinstance(item, dict) or not item.get("symbol"):
+            continue
+
+        try:
+            fmt_date = datetime.strptime(new_iso[:10], "%Y-%m-%d").strftime("%d %b %Y")
+        except Exception:
+            continue
+
+        old_iso = cur_iso
+        item["filing_date_iso"] = new_iso
+        item["filing_date"] = fmt_date
+        item["date"] = fmt_date
+        t_part = new_iso[11:19] if len(new_iso) >= 19 else ""
+        item["filing_time"] = f"{t_part} IST" if (t_part and t_part != "00:00:00") else ""
+        # Recompute PEAD post-earnings drift using authentic original announcement date
+        item["pead"] = compute_result_pead(item)
+        updated_items.append(item)
+        if old_iso[:10] != new_iso[:10] and len(repaired_samples) < 25:
+            repaired_samples.append({
+                "symbol": sym,
+                "old_date": old_iso,
+                "new_date": new_iso,
+                "source": chosen.get("source"),
+            })
+
+    if updated_items:
+        _upsert_batch_into_db(updated_items)
+        flush_results_cache()
+        all_persisted = load_persisted_results()
+        if all_persisted:
+            try:
+                with open(RESULTS_FILE, "w", encoding="utf-8") as f:
+                    json.dump(all_persisted, f, indent=2)
+            except Exception as e:
+                logger.warning(f"Could not rewrite {RESULTS_FILE} after date reconciliation: {e}")
+        _notify_results_updated(len(updated_items))
+
+    return {
+        "checked": len(rows),
+        "updated": len(updated_items),
+        "date_changed_samples": repaired_samples,
+        "elapsed_sec": round(time.time() - t0, 2),
+    }
 
 
 def extract_pdf_earnings_disclosures(pdf_url: str) -> Optional[Dict[str, Any]]:
@@ -2591,14 +3857,20 @@ def extract_widget_for_stock(symbol: str, filing_meta: Optional[Dict[str, Any]] 
 
     # Fetch authoritative open-source fundamentals from data_service (yfinance & official exchanges)
     stock_detail = data_service.get_stock_details(f"{clean_sym}.NS")
-    if not stock_detail:
-        return None
-
-    q = stock_detail.get("quarterly_results")
-    if not q or not q.get("periods"):
-        return None
-    periods = q.get("periods", [])
-    if len(periods) < 2:
+    q = stock_detail.get("quarterly_results") if stock_detail else None
+    periods = q.get("periods", []) if q else []
+    if not q or len(periods) < 2:
+        # Fallback directly to official NSE SEBI XBRL financial results (covers SME & smallcaps missing from yfinance)
+        try:
+            xbrl_map = _get_nse_multi_quarter_xbrl_map()
+            sym_bundle = xbrl_map.get(clean_sym) or xbrl_map.get(clean_sym.replace("-SM", ""))
+            if sym_bundle:
+                xbrl_widget = build_widget_from_xbrl(clean_sym, sym_bundle)
+                if xbrl_widget:
+                    _SINGLE_RESULT_CACHE[clean_sym] = (now, xbrl_widget)
+                    return xbrl_widget
+        except Exception as e:
+            logger.debug(f"SEBI XBRL fallback failed for {clean_sym}: {e}")
         return None
 
     curr_p = periods[-1]
@@ -2761,7 +4033,9 @@ def extract_widget_for_stock(symbol: str, filing_meta: Optional[Dict[str, Any]] 
                 break
 
     raw_meta_dt = (filing_meta or {}).get("dateTime") or (filing_meta or {}).get("iso") or (filing_meta or {}).get("filing_date_iso") or (filing_meta or {}).get("date") or (filing_meta or {}).get("filing_date")
-    nse_res_meta = fetch_nse_financial_result_date(clean_sym)
+    skip_nse_lookup = bool((filing_meta or {}).get("skip_nse_lookup")) and bool(raw_meta_dt)
+    target_qe_iso = _period_label_to_qe_iso(curr_p)
+    nse_res_meta = None if skip_nse_lookup else fetch_nse_financial_result_date(clean_sym, target_qe_iso=target_qe_iso)
     pdf_url = (
         (nse_res_meta or {}).get("pdf_url")
         or (filing_meta or {}).get("pdf_url")
@@ -2773,12 +4047,16 @@ def extract_widget_for_stock(symbol: str, filing_meta: Optional[Dict[str, Any]] 
     elif raw_meta_dt:
         filing_iso = parse_to_iso(raw_meta_dt)
     else:
-        pdf_iso = extract_result_announcement_date_from_pdf(pdf_url)
-        filing_iso = pdf_iso or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    try:
-        meta_date = datetime.strptime(filing_iso[:10], "%Y-%m-%d").strftime("%d %b %Y")
-    except Exception:
-        meta_date = (filing_meta or {}).get("date") or datetime.now().strftime("%d %b %Y")
+        filing_iso = extract_result_announcement_date_from_pdf(pdf_url) or ""
+
+    if len(filing_iso) >= 10:
+        try:
+            meta_date = datetime.strptime(filing_iso[:10], "%Y-%m-%d").strftime("%d %b %Y")
+        except Exception:
+            meta_date = ""
+    else:
+        meta_date = ""
+    t_part = filing_iso[11:19] if len(filing_iso) >= 19 else ""
     exchange = (filing_meta or {}).get("exchange") or "NSE"
 
     widget = {
@@ -2792,7 +4070,7 @@ def extract_widget_for_stock(symbol: str, filing_meta: Optional[Dict[str, Any]] 
         "date": meta_date,
         "filing_date": meta_date,
         "filing_date_iso": filing_iso,
-        "filing_time": f"{filing_iso[11:19]} IST" if len(filing_iso) >= 19 else "12:00:00 IST",
+        "filing_time": f"{t_part} IST" if (t_part and t_part != "00:00:00") else "",
         "pdf_url": pdf_url,
         "unit": "Amount in ₹ Crores",
         "periods": {
@@ -2828,19 +4106,31 @@ def extract_widget_for_stock(symbol: str, filing_meta: Optional[Dict[str, Any]] 
 
 
 _NOISE_FILING_KEYWORDS = (
-    "clarification", "newspaper", "publication", "trading window",
+    "clarification", "corrigendum", "newspaper", "publication", "trading window",
     "intimation of board meeting", "board meeting intimation", "notice of board meeting",
     "investor presentation", "earnings call", "transcript", "audio recording", "monitoring agency",
 )
 
 
 def _is_genuine_financial_result_filing(f: Dict[str, Any]) -> bool:
-    text = (str(f.get("headline", "")) + " " + str(f.get("details", "")) + " " + str(f.get("desc", ""))).lower()
+    text = (
+        str(f.get("headline", "")) + " "
+        + str(f.get("details", "")) + " "
+        + str(f.get("desc", "")) + " "
+        + str(f.get("attachment", "")) + " "
+        + str(f.get("pdf_url", ""))
+    ).lower()
     if any(nk in text for nk in _NOISE_FILING_KEYWORDS):
         return False
+    has_fin_keyword = any(
+        k in text for k in (
+            "financial result", "quarterly result", "half yearly result",
+            "unaudited financial", "audited financial", "regulation 33", "reg. 33", "reg 33",
+        )
+    )
     if f.get("category") == "Financial Results":
         return True
-    return any(k in text for k in ("financial result", "quarterly result", "unaudited financial", "audited financial", "outcome of board meeting"))
+    return has_fin_keyword
 
 
 def _refresh_remaining_worker(remaining_filings: List[tuple]):
@@ -3028,11 +4318,11 @@ def _refresh_results_worker(days_back_override: Optional[int] = None):
                 seen_unseen_syms.add(sym)
                 existing_filings[sym] = f_iso
 
-        # Prioritize Nifty 500 and ALL_NSE_EQ equities first
+        # Prioritize Nifty 500 and ALL_NSE_PLUS_SME equities first
         try:
             with closing(get_db_connection()) as conn:
                 nifty_set = set(db.get_universe_symbols(conn, "NIFTY_500"))
-                nse_eq_set = set(db.get_universe_symbols(conn, "ALL_NSE_EQ"))
+                nse_eq_set = set(db.get_universe_symbols(conn, "ALL_NSE_PLUS_SME"))
         except Exception:
             nifty_set = set(EXPANDED_UNIVERSE)
             nse_eq_set = set(EXPANDED_UNIVERSE)
@@ -3044,6 +4334,12 @@ def _refresh_results_worker(days_back_override: Optional[int] = None):
         else:
             with _RESULTS_LOCK:
                 _RESULTS_CACHE["time"] = time.time()
+
+        # Also run fast SEBI XBRL full-universe ingestion to catch Mainboard + SME companies missing from yfinance
+        try:
+            sync_full_universe_results_from_xbrl(max_symbols=3500, workers=4, delay_seconds=0.05, refresh_existing=False)
+        except Exception as xe:
+            logger.debug(f"Background SEBI XBRL results sync warning: {xe}")
     except Exception as e:
         logger.warning(f"Error during background results ingestion: {e}")
     finally:
@@ -3065,6 +4361,50 @@ def trigger_background_results_refresh(days_back: Optional[int] = None, force: b
         _IS_BACKGROUND_REFRESHING = True
     threading.Thread(target=_refresh_results_worker, args=(days_back,), daemon=True).start()
     return True
+
+
+def get_results_coverage_stats() -> Dict[str, Any]:
+    """
+    Returns transparent universe coverage denominators across NSE tracked equities,
+    SEBI XBRL index cache, SQLite quarterly_results, and Screener's 5,484 BSE+NSE benchmark.
+    """
+    total_reported = 0
+    total_nse_tracked = 0
+    total_xbrl_indexed = 0
+    try:
+        with closing(get_db_connection()) as conn:
+            row_r = conn.execute("SELECT COUNT(DISTINCT UPPER(symbol)) FROM quarterly_results").fetchone()
+            total_reported = int(row_r[0] or 0) if row_r else 0
+            try:
+                nse_syms = db.get_universe_symbols(conn, "ALL_NSE_PLUS_SME")
+                total_nse_tracked = len(nse_syms)
+            except Exception:
+                row_s = conn.execute("SELECT COUNT(DISTINCT UPPER(symbol)) FROM symbols WHERE is_active = 1").fetchone()
+                total_nse_tracked = int(row_s[0] or 0) if row_s else 0
+    except Exception as e:
+        logger.debug(f"Coverage DB query note: {e}")
+
+    try:
+        if _XBRL_INDEX_CACHE_FILE.exists():
+            with open(_XBRL_INDEX_CACHE_FILE, "r", encoding="utf-8") as f:
+                idx_data = json.load(f)
+            if isinstance(idx_data, dict):
+                total_xbrl_indexed = len(idx_data.get("entries") or idx_data)
+    except Exception:
+        pass
+
+    cov_pct = round((total_reported / max(1, total_nse_tracked)) * 100.0, 1) if total_nse_tracked else 0.0
+    xbrl_cov_pct = round((total_reported / max(1, total_xbrl_indexed)) * 100.0, 1) if total_xbrl_indexed else 0.0
+    return {
+        "total_reported": total_reported,
+        "total_nse_tracked": total_nse_tracked,
+        "total_xbrl_indexed": total_xbrl_indexed,
+        "pdf_total": 5484,
+        "coverage_pct": cov_pct,
+        "xbrl_coverage_pct": xbrl_cov_pct,
+        "denominator_note": "Screener 5,484 includes ~2,300 BSE-exclusive scripts; NSE Mainboard + SME active filings live.",
+    }
+
 
 
 def get_latest_filing_date_for_symbol(symbol: str) -> Optional[float]:
@@ -3169,7 +4509,7 @@ def get_all_listed_quarterly_results(
     sort_order: str = "desc",
     page: int = 1,
     page_size: int = 50,
-    universe: str = "ALL_NSE_EQ"
+    universe: str = "ALL_NSE_PLUS_SME"
 ) -> Dict[str, Any]:
     """
     Returns all listed companies reporting quarterly earnings from SQLite (quarterly_results LEFT JOIN technical_snapshot).

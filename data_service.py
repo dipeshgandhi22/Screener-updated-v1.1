@@ -204,11 +204,17 @@ def calculate_compounded_segment(ticker_obj, fin: pd.DataFrame, bs: pd.DataFrame
         "roe": {"10y": "-", "5y": "-", "3y": "-", "last": "-"}
     }
 
-    # 1. Stock Price CAGR directly from yfinance historical prices (10-12 years)
+    # 1. Stock Price CAGR directly from yfinance historical prices (10-12 years, split/bonus-adjusted)
     try:
-        hist_prices = ticker_obj.history(period="12y")
+        hist_prices = ticker_obj.history(period="12y", auto_adjust=True, actions=True)
         if hist_prices is not None and not hist_prices.empty:
             hist_clean = hist_prices.dropna(subset=["Close"])
+            try:
+                import market_data_engine as _mde
+                sym_hint = getattr(ticker_obj, "ticker", "") or ""
+                hist_clean, _ = _mde.adjust_ohlcv_dataframe_for_splits(hist_clean, symbol=sym_hint)
+            except Exception:
+                pass
             if not hist_clean.empty:
                 latest_date = hist_clean.index[-1]
                 latest_price = float(hist_clean["Close"].iloc[-1])
@@ -1057,8 +1063,8 @@ def get_stock_details(symbol: str, force_refresh: bool = False) -> Dict[str, Any
 
     exchange = "BSE" if norm_symbol.endswith(".BO") else "NSE"
 
-    # Fetch 2y history
-    hist_stock = t.history(period="2y")
+    # Fetch 2y split/bonus-adjusted history
+    hist_stock = t.history(period="2y", auto_adjust=True, actions=True)
     if hist_stock is not None:
         hist_stock = hist_stock.dropna(subset=["Close"])
 
@@ -1067,7 +1073,7 @@ def get_stock_details(symbol: str, force_refresh: bool = False) -> Dict[str, Any
         try:
             alt_sym = norm_symbol.replace(".BO", ".NS") if norm_symbol.endswith(".BO") else (norm_symbol.replace(".NS", ".BO") if norm_symbol.endswith(".NS") else f"{norm_symbol}.NS")
             t_alt = yf.Ticker(alt_sym)
-            h_alt = t_alt.history(period="2y")
+            h_alt = t_alt.history(period="2y", auto_adjust=True, actions=True)
             if h_alt is not None and not h_alt.empty:
                 h_alt = h_alt.dropna(subset=["Close"])
                 if len(h_alt) >= 15:
@@ -1078,12 +1084,20 @@ def get_stock_details(symbol: str, force_refresh: bool = False) -> Dict[str, Any
     # If t_sm has recent sessions, merge them
     if t_sm:
         try:
-            h_sm = t_sm.history(period="5d")
+            h_sm = t_sm.history(period="5d", auto_adjust=True)
             if h_sm is not None and not h_sm.empty:
                 h_sm = h_sm.dropna(subset=["Close"])
                 if not h_sm.empty and (hist_stock is None or hist_stock.empty or h_sm.index[-1] > hist_stock.index[-1]):
                     hist_stock = pd.concat([hist_stock, h_sm]) if (hist_stock is not None and not hist_stock.empty) else h_sm
                     hist_stock = hist_stock[~hist_stock.index.duplicated(keep="last")].sort_index()
+        except Exception:
+            pass
+
+    # Back-adjust any Indian split/bonus/demerger missed by upstream Yahoo split feed
+    if hist_stock is not None and len(hist_stock) >= 2:
+        try:
+            import market_data_engine as _mde
+            hist_stock, _ = _mde.adjust_ohlcv_dataframe_for_splits(hist_stock, symbol=norm_symbol)
         except Exception:
             pass
 
@@ -1649,8 +1663,53 @@ def get_stock_details(symbol: str, force_refresh: bool = False) -> Dict[str, Any
     except Exception as e:
         logger.debug(f"Hierarchical RSI enrichment note for {norm_symbol}: {e}")
 
+    # 12. Custom Sector & Sub-Sector, Weekly MA Levels (10W/20W/40W), & Cached Ready Scanners Signals
+    custom_sec, custom_sub = "Unclassified", "Unclassified"
+    try:
+        import custom_sector_service
+        custom_sec, custom_sub = custom_sector_service.get_symbol_custom_sector(norm_symbol)
+    except Exception:
+        pass
+
+    ma_levels: Dict[str, Any] = {}
+    try:
+        if hist_stock is not None and not hist_stock.empty and "Close" in hist_stock:
+            closes_s = hist_stock["Close"].dropna()
+            try:
+                w_closes = closes_s.resample("W-FRI").last().dropna()
+            except Exception:
+                w_closes = closes_s.iloc[::5]
+            if len(w_closes) >= 10:
+                ma10 = float(w_closes.ewm(span=10, adjust=False).mean().iloc[-1])
+                ma_levels["ma_10w"] = round(ma10, 2)
+                if cmp and ma10 > 0:
+                    ma_levels["dist_10w_pct"] = round(((cmp - ma10) / ma10) * 100.0, 2)
+            if len(w_closes) >= 20:
+                ma20 = float(w_closes.ewm(span=20, adjust=False).mean().iloc[-1])
+                ma_levels["ma_20w"] = round(ma20, 2)
+                if cmp and ma20 > 0:
+                    ma_levels["dist_20w_pct"] = round(((cmp - ma20) / ma20) * 100.0, 2)
+            if len(w_closes) >= 40:
+                ma40 = float(w_closes.ewm(span=40, adjust=False).mean().iloc[-1])
+                ma_levels["ma_40w"] = round(ma40, 2)
+                if cmp and ma40 > 0:
+                    ma_levels["dist_40w_pct"] = round(((cmp - ma40) / ma40) * 100.0, 2)
+    except Exception:
+        pass
+
+    scanner_ctx: Dict[str, Any] = {}
+    try:
+        import ready_scanners_service
+        scanner_ctx = ready_scanners_service.get_symbol_cached_scanner_context(norm_symbol) or {}
+    except Exception:
+        scanner_ctx = {}
+
     # Construct the complete response
     data = {
+        "custom_sector": custom_sec,
+        "custom_subsector": custom_sub,
+        "ma_levels": ma_levels,
+        "scanner_context": scanner_ctx,
         "profile": {
             "name": raw_name,
             "symbol": norm_symbol,
@@ -1659,6 +1718,8 @@ def get_stock_details(symbol: str, force_refresh: bool = False) -> Dict[str, Any
             "currency": "INR",
             "sector": sector,
             "industry": industry,
+            "custom_sector": custom_sec,
+            "custom_subsector": custom_sub,
             "website": info.get("website") or (sme_data.get("website", "") if sme_data else ""),
             "external_url": get_screener_external_url(norm_symbol),
             "description": info.get("longBusinessSummary") or (sme_data.get("description", "") if sme_data else ""),
@@ -2576,7 +2637,7 @@ def get_chart_data(symbol: str, period: str = "1y") -> Dict[str, Any]:
     }
 
     t = yf.Ticker(norm_symbol)
-    hist = t.history(period=period)
+    hist = t.history(period=period, auto_adjust=True, actions=True)
     if hist is not None:
         hist = hist.dropna(subset=["Close"])
 
@@ -2585,13 +2646,13 @@ def get_chart_data(symbol: str, period: str = "1y") -> Dict[str, Any]:
         proxy_sym = INDEX_CHART_PROXIES[norm_symbol]
         try:
             pt = yf.Ticker(proxy_sym)
-            ph = pt.history(period=period)
+            ph = pt.history(period=period, auto_adjust=True)
             if ph is not None and not ph.empty:
                 ph = ph.dropna(subset=["Close"])
                 if hist is not None and not hist.empty:
                     target_cmp = float(hist["Close"].iloc[-1])
                 else:
-                    h_snap = t.history(period="5d")
+                    h_snap = t.history(period="5d", auto_adjust=True)
                     target_cmp = float(h_snap["Close"].iloc[-1]) if (h_snap is not None and not h_snap.empty) else float(ph["Close"].iloc[-1])
                 proxy_last = float(ph["Close"].iloc[-1])
                 scale = target_cmp / proxy_last if proxy_last else 1.0
@@ -2614,7 +2675,7 @@ def get_chart_data(symbol: str, period: str = "1y") -> Dict[str, Any]:
         for alt in candidates:
             try:
                 t_alt = yf.Ticker(alt)
-                h_alt = t_alt.history(period=period)
+                h_alt = t_alt.history(period=period, auto_adjust=True, actions=True)
                 if h_alt is not None:
                     h_alt = h_alt.dropna(subset=["Close"])
                     if len(h_alt) > 2:
@@ -2633,7 +2694,7 @@ def get_chart_data(symbol: str, period: str = "1y") -> Dict[str, Any]:
             _KNOWN_SME_TICKERS.add(clean_ticker)
             try:
                 t_sm = yf.Ticker(f"{clean_ticker}-SM.NS")
-                h_sm = t_sm.history(period="5d")
+                h_sm = t_sm.history(period="5d", auto_adjust=True)
                 if h_sm is not None and not h_sm.empty:
                     h_sm = h_sm.dropna(subset=["Close"])
                     if not h_sm.empty and h_sm.index[-1] > hist.index[-1]:
@@ -2672,6 +2733,14 @@ def get_chart_data(symbol: str, period: str = "1y") -> Dict[str, Any]:
         }
 
     is_intraday = any((hasattr(d, "hour") and (d.hour or d.minute)) for d in hist.index)
+
+    # Back-adjust any unadjusted corporate actions (splits, bonuses, demergers) missed by Yahoo
+    if not is_intraday and norm_symbol not in INDEX_CHART_PROXIES and not norm_symbol.startswith("^"):
+        try:
+            import market_data_engine as _mde
+            hist, _ = _mde.adjust_ohlcv_dataframe_for_splits(hist, symbol=norm_symbol)
+        except Exception as e:
+            logger.debug(f"Chart split/bonus sanitization note for {norm_symbol}: {e}")
 
     # Moving averages on Close (calculated strictly on daily data, suppressed for intraday)
     if not is_intraday:
